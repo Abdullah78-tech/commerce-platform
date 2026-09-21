@@ -1,0 +1,73 @@
+# PostgreSQL roles and initialization
+
+Development uses the pinned official `postgres:18.6-bookworm` image.
+
+| Role | Purpose | Privileges |
+| --- | --- | --- |
+| `commerce_bootstrap` | Official image bootstrap and operator maintenance | Cluster superuser; never used by FastAPI or Alembic |
+| `commerce_migration` | Reviewed Alembic schema changes | Database and public-schema owner; owns objects it creates; no superuser, role creation, database creation, replication, or BYPASSRLS privileges |
+| `commerce_runtime` | FastAPI queries | Login, database CONNECT, and public-schema USAGE only; no ownership, object creation, temporary tables, role membership, superuser, role/database creation, replication, or BYPASSRLS privileges |
+
+Future reviewed migrations must grant the runtime role only the table and sequence
+permissions their features need. There are no business tables, blanket default
+table grants, or RLS policies in this phase. In particular, runtime does not receive
+access to Alembic's version table. Keeping runtime separate from table ownership
+and BYPASSRLS prepares it to be subject to future RLS policies. Role separation alone
+does not implement store isolation; future policies and application checks must do so.
+
+## Credentials and connection URLs
+
+The root `.env.example` describes Compose inputs. Copy it to an untracked `.env`
+and replace all three password placeholders with distinct local secrets:
+
+- `POSTGRES_PASSWORD`: bootstrap password (the Compose bootstrap username is fixed).
+- `MIGRATION_DATABASE_PASSWORD`: migration-owner password.
+- `RUNTIME_DATABASE_PASSWORD`: runtime password.
+
+Copy `backend/.env.example` to untracked `backend/.env`. Set `DATABASE_URL` to the
+runtime credentials and `MIGRATION_DATABASE_URL` to the migration credentials,
+using the same database and host/port. Percent-encode special characters in URL
+user information, including `%`, `@`, `/`, and `#`. Root password inputs are raw
+passwords, not URL-encoded values. Environment variables override backend `.env`.
+The old `COMMERCE_DATABASE_URL` variable is no longer used.
+
+Both URLs must use `postgresql+asyncpg` and their designated role name. The only
+supported URL query option is `ssl` (for example `?ssl=require`); other query
+options are rejected to prevent connection identity overrides. No connection URL
+has an implicit default. Development health checks can run without a database;
+database access requires `DATABASE_URL`. Production startup requires it and
+rejects recognizable placeholder passwords. Alembic always requires
+`MIGRATION_DATABASE_URL` and never falls back to the runtime URL or `alembic.ini`.
+In production, a supplied migration URL is checked for placeholders too.
+Runtime deployments should omit migration credentials; the migration environment
+must supply its owner URL plus the runtime URL required by production settings.
+Do not log settings dumps, URLs, environment files, or validation input objects.
+
+## First start and existing data
+
+The official image runs `infrastructure/postgres/10-roles.sql` only when initializing
+an empty data directory. It reads passwords with psql `\getenv` and uses SQL-literal
+quoting, without shell interpolation or password command-line arguments. The script
+creates both login roles, transfers database/schema ownership, and removes PUBLIC
+database/schema privileges in a transaction. Credentials are not echoed by the script.
+Compose explicitly selects SCRAM authentication for TCP connections, including
+loopback connections. Local Unix-socket access inside the container retains the
+official image's trusted operator access; Docker access is therefore privileged.
+
+Restarting an initialized container does **not** rerun initialization, change
+passwords, or reconcile grants. Changing environment values alone does not rotate
+existing credentials. An operator must apply reviewed role/password changes to
+an existing database. If initialization fails, inspect the failure and preserve
+the data directory; restarting may skip initialization after a partial first start.
+
+PostgreSQL 18's official image uses `PGDATA=/var/lib/postgresql/18/docker`; mount
+the persistent volume at `/var/lib/postgresql`, not the pre-18 target
+`/var/lib/postgresql/data`. This layout is documented in the
+[official image documentation](https://github.com/docker-library/docs/blob/master/postgres/README.md).
+Changing the image and mount does not upgrade PostgreSQL 17 data. Preserve any
+existing volume and use a separately planned, backed-up `pg_upgrade` or dump/restore
+procedure. Never delete or replace existing volumes to make initialization run.
+
+The SQL initialization file works with Windows and Linux bind mounts and needs no
+shell executable bit. Validate initialization only in a newly created, explicitly
+named disposable test volume. Phase 2A does not generate or run Alembic migrations.

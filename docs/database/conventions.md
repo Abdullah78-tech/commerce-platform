@@ -2,6 +2,9 @@
 
 PostgreSQL is the system of record. SQLAlchemy 2 asynchronous APIs provide application access, and Alembic manages reviewed schema migrations.
 
+See [database roles and initialization](roles.md) for PostgreSQL 18 storage,
+bootstrap/migration/runtime role separation, and future RLS prerequisites.
+
 ## Identifiers and ownership
 
 - Use UUID or ULID primary identifiers.

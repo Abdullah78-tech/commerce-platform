@@ -24,7 +24,7 @@ A professional multi-store e-commerce platform foundation. One modular codebase 
 ## Local setup
 
 1. Copy `.env.example` to `.env` and replace every placeholder used for local services.
-2. Copy `backend/.env.example` to `backend/.env` and set the matching database URL.
+2. Copy `backend/.env.example` to `backend/.env` and set separate runtime and migration database URLs, following [database roles and initialization](docs/database/roles.md).
 3. Copy `frontend/.env.example` to `frontend/.env.local`.
 4. Install JavaScript dependencies with `pnpm install`.
 5. Install backend dependencies with `uv sync --project backend --all-groups`.

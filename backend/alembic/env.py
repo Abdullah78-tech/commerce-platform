@@ -6,6 +6,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from app import models  # noqa: F401 -- register mapped models before reading metadata
 from app.core.config import get_settings
 from app.database.base import Base
 
@@ -14,7 +15,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+config.set_main_option(
+    "sqlalchemy.url", get_settings().require_migration_database_url().replace("%", "%%")
+)
 target_metadata = Base.metadata
 
 
@@ -45,10 +48,11 @@ async def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
-    async with connectable.connect() as connection:
-        await connection.run_sync(run_synchronous_migrations)
-
-    await connectable.dispose()
+    try:
+        async with connectable.connect() as connection:
+            await connection.run_sync(run_synchronous_migrations)
+    finally:
+        await connectable.dispose()
 
 
 if context.is_offline_mode():
