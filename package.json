@@ -1,0 +1,20 @@
+{
+  "name": "commerce-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.5.1",
+  "scripts": {
+    "frontend:dev": "pnpm --dir frontend dev",
+    "frontend:build": "pnpm --dir frontend build",
+    "frontend:lint": "pnpm --dir frontend lint",
+    "frontend:test": "pnpm --dir frontend test:run",
+    "frontend:typecheck": "pnpm --dir frontend typecheck",
+    "frontend:format": "pnpm --dir frontend format",
+    "frontend:format:check": "pnpm --dir frontend format:check",
+    "e2e": "playwright test --config frontend/playwright.config.ts",
+    "e2e:check": "playwright test --config frontend/playwright.config.ts --list"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0"
+  }
+}
