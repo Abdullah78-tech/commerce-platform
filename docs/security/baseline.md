@@ -10,13 +10,15 @@
 - Restrict CORS to configured trusted origins. Wildcard origins are rejected by backend configuration.
 - Keep dependencies updated and review lockfile changes.
 
-Authentication is intentionally not implemented in this foundation.
+Phase 2D implements bounded administrator authentication. See
+[administrator authentication](admin-authentication.md) for initial account creation,
+Argon2id password storage, opaque server-side sessions, secure cookies, CSRF,
+rate limiting, lifecycle invalidation, and audit behavior.
 
-Phase 2C adds the authorization core while authentication remains unavailable. See
+Phase 2C adds the authorization core. See
 [authorization core](authorization.md) for the permission matrix, verified-principal
 boundary, current-state checks, role-assignment rules, transaction semantics, and
-audit behavior. The production principal dependency fails closed until a trusted
-server-side authentication integration replaces it.
+audit behavior. Phase 2D resolves that principal only from a valid server-side session.
 
 Phase 2B keeps platform privilege separate from store membership and limits the current
 `platform_super_admin` assignment to one user at the database layer. This constraint is

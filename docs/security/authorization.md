@@ -1,17 +1,17 @@
 # Authorization core
 
 Phase 2C establishes the server-side authorization boundary for the multi-store schema.
-It does not implement login, passwords, sessions, bearer tokens, administrative API
-routes, or row-level security.
+Phase 2D adds administrator login and sessions but does not expose store-management
+routes or implement bearer tokens or row-level security.
 
 ## Trust boundary
 
-`VerifiedPrincipal` represents an identity produced by a trusted server-side
-authentication integration. The production FastAPI dependency currently fails closed
-with HTTP 401 because no such integration exists. Tests may replace that dependency
-through FastAPI's explicit dependency override mechanism. Request headers, cookies,
-query parameters, and request bodies are never interpreted as verified user IDs,
-roles, memberships, or store authorization.
+`VerifiedPrincipal` represents an identity resolved from a valid, opaque server-side
+administrator session. Tests may replace that dependency through FastAPI's explicit
+dependency override mechanism. Request headers, cookies, query parameters, and request
+bodies are never interpreted as verified user IDs, roles, memberships, or store
+authorization. The session cookie is only an opaque credential; identity and lifecycle
+state come from PostgreSQL.
 
 A route may accept a store UUID only as the requested resource identifier. For every
 protected request, authorization reloads the user, store, current membership, and
@@ -64,5 +64,5 @@ administrative events use `authorization_scope=store`.
 Audit events contain action names and record identifiers only. They must never include
 credentials, tokens, session data, request bodies, or payment data.
 
-No administrative route is exposed in Phase 2C. A later authentication phase must
-replace the fail-closed principal dependency before protected routes can be enabled.
+Only authentication login and logout routes are exposed in Phase 2D. Store and product
+administration routes remain unavailable.

@@ -183,6 +183,9 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             """,
         )
         assert tables == [
+            "admin_credentials",
+            "admin_login_throttles",
+            "admin_sessions",
             "audit_logs",
             "platform_role_assignments",
             "store_domains",
@@ -505,6 +508,20 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
                AND NOT has_table_privilege('commerce_runtime', 'audit_logs', 'UPDATE')
                AND NOT has_table_privilege('commerce_runtime', 'audit_logs', 'DELETE')
                AND NOT has_table_privilege('commerce_runtime', 'stores', 'DELETE')
+            """,
+        )
+        assert await scalar(
+            MIGRATION_URL,
+            """
+            SELECT bool_and(
+                has_table_privilege('commerce_runtime', table_name, 'SELECT')
+                AND has_table_privilege('commerce_runtime', table_name, 'INSERT')
+                AND has_table_privilege('commerce_runtime', table_name, 'UPDATE')
+                AND NOT has_table_privilege('commerce_runtime', table_name, 'DELETE')
+            )
+            FROM unnest(ARRAY[
+                'admin_credentials', 'admin_sessions', 'admin_login_throttles'
+            ]) AS granted(table_name)
             """,
         )
 

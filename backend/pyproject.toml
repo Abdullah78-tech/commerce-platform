@@ -5,6 +5,7 @@ description = "FastAPI foundation for the commerce platform modular monolith"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
+    "argon2-cffi>=25.1",
     "asyncpg>=0.30",
     "fastapi>=0.115",
     "pydantic-settings>=2.7",

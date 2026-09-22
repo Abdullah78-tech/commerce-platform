@@ -15,11 +15,13 @@ Phase 2B migrations are deliberately ordered and hand-reviewed:
 1. `0001` creates stores and users.
 2. `0002` creates domains, memberships, and platform role assignments.
 3. `0003` creates audit logs and grants explicit runtime privileges.
+4. `0004` creates administrator authentication state and grants explicit runtime
+   privileges on those three tables.
 
 See [core identity and tenancy schema](../../docs/database/core-schema.md) for the
 enforced invariants and privilege design.
 
 Integration tests require explicit disposable-test opt-in, matching expected database
 URLs, and a read-only empty-schema preflight. See the core schema validation section
-above for required environment variables. Revisions 0001?0003 remain the complete
-Phase 2B migration chain.
+above for required environment variables. Revisions `0001` through `0003` are Phase 2B;
+Phase 2D adds revision `0004`.

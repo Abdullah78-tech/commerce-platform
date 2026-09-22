@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:3000"]
+    admin_session_ttl_minutes: int = Field(default=480, ge=5, le=1440)
+    admin_login_window_minutes: int = Field(default=15, ge=1, le=60)
+    admin_login_max_failures: int = Field(default=5, ge=3, le=20)
+    admin_login_block_minutes: int = Field(default=15, ge=1, le=1440)
     database_url: str | None = Field(default=None, validation_alias="DATABASE_URL", repr=False)
     migration_database_url: str | None = Field(
         default=None, validation_alias="MIGRATION_DATABASE_URL", repr=False
@@ -51,6 +55,10 @@ class Settings(BaseSettings):
         if not self.migration_database_url:
             raise ValueError("MIGRATION_DATABASE_URL is required for Alembic")
         return self.migration_database_url
+
+    @property
+    def secure_admin_cookies(self) -> bool:
+        return self.environment == "production"
 
     @model_validator(mode="after")
     def reject_wildcard_cors_origins(self) -> Self:

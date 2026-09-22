@@ -6,7 +6,7 @@ API authorization, or row-level security (RLS).
 
 ## Tables and ownership
 
-All six tables use PostgreSQL `uuid` primary keys with PostgreSQL 18 `uuidv7()`
+The six Phase 2B tables use PostgreSQL `uuid` primary keys with PostgreSQL 18 `uuidv7()`
 server defaults. Timestamps use `timestamp with time zone`; applications must supply
 and interpret them as UTC. `commerce_migration` owns every table and index.
 `commerce_runtime` owns no schema object and cannot create objects or roles.
@@ -61,6 +61,8 @@ must grant only the access needed by each new object and must not grant access t
 1. `0001` creates stores and users.
 2. `0002` creates domains, platform role assignments, and store memberships.
 3. `0003` creates audit logs and applies runtime grants.
+4. `0004` creates administrator credentials, sessions, login throttles, and their
+   explicit runtime grants.
 
 Downgrade revokes runtime grants before removing the tables. Migrations run only with
 the Phase 2A `MIGRATION_DATABASE_URL`; the runtime URL cannot own or migrate objects.
