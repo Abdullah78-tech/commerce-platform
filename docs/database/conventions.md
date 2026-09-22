@@ -4,6 +4,8 @@ PostgreSQL is the system of record. SQLAlchemy 2 asynchronous APIs provide appli
 
 See [database roles and initialization](roles.md) for PostgreSQL 18 storage,
 bootstrap/migration/runtime role separation, and future RLS prerequisites.
+See [core identity and tenancy schema](core-schema.md) for the Phase 2B tables,
+constraints, history rules, and runtime grants.
 
 ## Identifiers and ownership
 
