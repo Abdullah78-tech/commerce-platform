@@ -21,20 +21,21 @@ MIGRATION_URL = "postgresql+asyncpg://commerce_migration:test-only@localhost/com
 def isolate_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "COMMERCE_ENVIRONMENT"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
     get_settings.cache_clear()
 
 
 def test_database_urls_come_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", RUNTIME_URL)
     monkeypatch.setenv("MIGRATION_DATABASE_URL", MIGRATION_URL)
-    settings = Settings(_env_file=None)
+    settings = Settings()
     assert settings.require_database_url() == RUNTIME_URL
     assert settings.require_migration_database_url() == MIGRATION_URL
     assert "test-only" not in repr(settings)
 
 
 def test_development_has_no_implicit_database() -> None:
-    settings = Settings(_env_file=None)
+    settings = Settings()
     with pytest.raises(ValueError, match="DATABASE_URL is required"):
         settings.require_database_url()
     with pytest.raises(ValueError, match="MIGRATION_DATABASE_URL is required"):
@@ -43,7 +44,7 @@ def test_development_has_no_implicit_database() -> None:
 
 def test_production_requires_runtime_url() -> None:
     with pytest.raises(ValidationError, match="DATABASE_URL is required in production"):
-        Settings(_env_file=None, environment="production")
+        Settings(environment="production")
 
 
 @pytest.mark.parametrize("field", ["database_url", "migration_database_url"])
@@ -54,12 +55,16 @@ def test_production_rejects_placeholder_credentials(field: str, password: str) -
     urls = {"database_url": RUNTIME_URL, "migration_database_url": MIGRATION_URL}
     urls[field] = urls[field].replace("test-only", quote(password, safe=""))
     with pytest.raises(ValidationError, match="placeholder credentials") as error:
-        Settings(_env_file=None, environment="production", **urls)
+        Settings(
+            environment="production",
+            database_url=urls["database_url"],
+            migration_database_url=urls["migration_database_url"],
+        )
     assert urls[field] not in str(error.value)
 
 
 def test_runtime_production_does_not_need_owner_credentials() -> None:
-    settings = Settings(_env_file=None, environment="production", database_url=RUNTIME_URL)
+    settings = Settings(environment="production", database_url=RUNTIME_URL)
     assert settings.migration_database_url is None
     with pytest.raises(ValueError, match="MIGRATION_DATABASE_URL is required"):
         settings.require_migration_database_url()
@@ -79,17 +84,17 @@ def test_runtime_production_does_not_need_owner_credentials() -> None:
 )
 def test_runtime_rejects_invalid_or_privileged_urls(url: str) -> None:
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, database_url=url)
+        Settings(database_url=url)
 
 
 def test_migration_rejects_runtime_role() -> None:
     with pytest.raises(ValidationError, match="commerce_migration"):
-        Settings(_env_file=None, migration_database_url=RUNTIME_URL)
+        Settings(migration_database_url=RUNTIME_URL)
 
 
 def test_production_accepts_percent_encoded_password_and_tls() -> None:
     url = RUNTIME_URL.replace("test-only", "encoded%40%25%27credential") + "?ssl=require"
-    assert Settings(_env_file=None, environment="production", database_url=url).database_url == url
+    assert Settings(environment="production", database_url=url).database_url == url
 
 
 class ConfigurationCaptured(Exception):
@@ -101,7 +106,7 @@ def test_alembic_selects_owner_url_and_imports_models(
     monkeypatch: pytest.MonkeyPatch, offline: bool
 ) -> None:
     owner_url = MIGRATION_URL.replace("test-only", "encoded%40%25credential")
-    settings = Settings(_env_file=None, database_url=RUNTIME_URL, migration_database_url=owner_url)
+    settings = Settings(database_url=RUNTIME_URL, migration_database_url=owner_url)
     monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
     config = Config(str(BACKEND / "alembic.ini"))
     assert config.get_main_option("sqlalchemy.url") is None
@@ -146,7 +151,7 @@ def test_alembic_selects_owner_url_and_imports_models(
 
 
 def test_alembic_never_falls_back_to_runtime_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = Settings(_env_file=None, database_url=RUNTIME_URL)
+    settings = Settings(database_url=RUNTIME_URL)
     monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
     config = Config(str(BACKEND / "alembic.ini"))
     config.set_main_option("sqlalchemy.url", RUNTIME_URL)
