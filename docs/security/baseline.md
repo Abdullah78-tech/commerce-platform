@@ -10,7 +10,13 @@
 - Restrict CORS to configured trusted origins. Wildcard origins are rejected by backend configuration.
 - Keep dependencies updated and review lockfile changes.
 
-Authentication and authorization are intentionally not implemented in this foundation.
+Authentication is intentionally not implemented in this foundation.
+
+Phase 2C adds the authorization core while authentication remains unavailable. See
+[authorization core](authorization.md) for the permission matrix, verified-principal
+boundary, current-state checks, role-assignment rules, transaction semantics, and
+audit behavior. The production principal dependency fails closed until a trusted
+server-side authentication integration replaces it.
 
 Phase 2B keeps platform privilege separate from store membership and limits the current
 `platform_super_admin` assignment to one user at the database layer. This constraint is

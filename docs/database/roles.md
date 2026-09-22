@@ -13,7 +13,8 @@ permissions their features need. There are no business tables, blanket default
 table grants, or RLS policies in this phase. In particular, runtime does not receive
 access to Alembic's version table. Keeping runtime separate from table ownership
 and BYPASSRLS prepares it to be subject to future RLS policies. Role separation alone
-does not implement store isolation; future policies and application checks must do so.
+does not implement store isolation; Phase 2C application checks provide the current
+boundary, and future RLS policies will add database-level defense in depth.
 
 ## Credentials and connection URLs
 

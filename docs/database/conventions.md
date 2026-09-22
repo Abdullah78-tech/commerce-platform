@@ -13,6 +13,8 @@ constraints, history rules, and runtime grants.
 - Include a non-null `store_id` foreign key on every store-owned record.
 - Include `store_id` in uniqueness constraints and indexes when uniqueness is scoped to a store.
 - Filter all store-owned queries by the established store context.
+- Derive `store_id` for store-owned writes from the verified authorization context;
+  never trust a second request-supplied store identifier.
 
 ## Data types
 

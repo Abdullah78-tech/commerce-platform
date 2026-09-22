@@ -48,7 +48,8 @@ Migration `0003` grants `commerce_runtime` `SELECT`, `INSERT`, and `UPDATE` on s
 domains, users, platform assignments, and memberships. It deliberately withholds
 `DELETE`, requiring soft deletion or revocation and retaining history. Audit logs grant
 only `SELECT` and `INSERT`, which makes existing audit rows immutable from the runtime
-role's perspective. Authorization checks still belong in future backend services.
+role's perspective. Phase 2C backend services enforce current-state authorization and
+store-scoped repository access; database RLS remains future work.
 
 UUID keys use no sequences, so runtime needs and receives no sequence privilege.
 Privileges are explicit per table rather than schema-wide defaults. Future migrations
