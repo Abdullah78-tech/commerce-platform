@@ -14,18 +14,23 @@ from app.security.principal import VerifiedPrincipal, require_verified_principal
 def test_permission_matrix_is_explicit_and_least_privilege() -> None:
     assert set(ROLE_PERMISSIONS) == set(StoreRole)
     assert Permission.OWNERSHIP_TRANSFER in ROLE_PERMISSIONS[StoreRole.STORE_OWNER]
+    assert Permission.STORE_SETTINGS_MANAGE in ROLE_PERMISSIONS[StoreRole.STORE_OWNER]
     assert Permission.MEMBERSHIP_MANAGE in ROLE_PERMISSIONS[StoreRole.STORE_ADMIN]
+    assert Permission.STORE_SETTINGS_MANAGE in ROLE_PERMISSIONS[StoreRole.STORE_ADMIN]
     assert Permission.OWNERSHIP_TRANSFER not in ROLE_PERMISSIONS[StoreRole.STORE_ADMIN]
     assert Permission.PRODUCT_MANAGE in ROLE_PERMISSIONS[StoreRole.PRODUCT_MANAGER]
     assert Permission.ORDER_MANAGE not in ROLE_PERMISSIONS[StoreRole.PRODUCT_MANAGER]
     assert Permission.ORDER_MANAGE in ROLE_PERMISSIONS[StoreRole.ORDER_MANAGER]
     assert Permission.INVENTORY_MANAGE in ROLE_PERMISSIONS[StoreRole.INVENTORY_MANAGER]
+    assert Permission.STORE_SETTINGS_MANAGE not in ROLE_PERMISSIONS[StoreRole.PRODUCT_MANAGER]
+    assert Permission.STORE_SETTINGS_MANAGE not in ROLE_PERMISSIONS[StoreRole.INVENTORY_MANAGER]
     assert ROLE_PERMISSIONS[StoreRole.VIEWER] == {
         Permission.STORE_READ,
         Permission.DOMAIN_READ,
         Permission.PRODUCT_READ,
         Permission.ORDER_READ,
         Permission.INVENTORY_READ,
+        Permission.STORE_SETTINGS_READ,
     }
 
 

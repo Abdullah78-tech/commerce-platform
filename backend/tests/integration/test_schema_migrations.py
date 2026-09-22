@@ -187,8 +187,12 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             "admin_login_throttles",
             "admin_sessions",
             "audit_logs",
+            "currencies",
             "platform_role_assignments",
+            "price_lists",
+            "store_currency_settings",
             "store_domains",
+            "store_enabled_currencies",
             "store_memberships",
             "stores",
             "users",
@@ -522,6 +526,29 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             FROM unnest(ARRAY[
                 'admin_credentials', 'admin_sessions', 'admin_login_throttles'
             ]) AS granted(table_name)
+            """,
+        )
+        assert await scalar(
+            MIGRATION_URL,
+            """
+            SELECT bool_and(
+                has_table_privilege('commerce_runtime', table_name, 'SELECT')
+                AND has_table_privilege('commerce_runtime', table_name, 'INSERT')
+                AND NOT has_table_privilege('commerce_runtime', table_name, 'UPDATE')
+                AND NOT has_table_privilege('commerce_runtime', table_name, 'DELETE')
+            )
+            FROM unnest(ARRAY[
+                'store_currency_settings', 'store_enabled_currencies', 'price_lists'
+            ]) AS granted(table_name)
+            """,
+        )
+        assert await scalar(
+            MIGRATION_URL,
+            """
+            SELECT has_table_privilege('commerce_runtime', 'currencies', 'SELECT')
+               AND NOT has_table_privilege('commerce_runtime', 'currencies', 'INSERT')
+               AND NOT has_table_privilege('commerce_runtime', 'currencies', 'UPDATE')
+               AND NOT has_table_privilege('commerce_runtime', 'currencies', 'DELETE')
             """,
         )
 

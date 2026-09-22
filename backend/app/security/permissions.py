@@ -26,6 +26,8 @@ class Permission(StrEnum):
     ORDER_MANAGE = "order:manage"
     INVENTORY_READ = "inventory:read"
     INVENTORY_MANAGE = "inventory:manage"
+    STORE_SETTINGS_READ = "store_settings:read"
+    STORE_SETTINGS_MANAGE = "store_settings:manage"
 
 
 VIEW_PERMISSIONS: Final = frozenset(
@@ -35,6 +37,7 @@ VIEW_PERMISSIONS: Final = frozenset(
         Permission.PRODUCT_READ,
         Permission.ORDER_READ,
         Permission.INVENTORY_READ,
+        Permission.STORE_SETTINGS_READ,
     }
 )
 
@@ -49,6 +52,7 @@ _ROLE_PERMISSIONS = {
         Permission.PRODUCT_MANAGE,
         Permission.ORDER_MANAGE,
         Permission.INVENTORY_MANAGE,
+        Permission.STORE_SETTINGS_MANAGE,
     },
     StoreRole.PRODUCT_MANAGER: VIEW_PERMISSIONS | {Permission.PRODUCT_MANAGE},
     StoreRole.ORDER_MANAGER: VIEW_PERMISSIONS | {Permission.ORDER_MANAGE},

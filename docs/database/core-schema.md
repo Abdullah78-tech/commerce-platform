@@ -1,8 +1,9 @@
 # Core identity and tenancy schema
 
 Phase 2B introduces the minimum relational foundation for stores, identities,
-administrative assignments, and audit history. It does not implement authentication,
-API authorization, or row-level security (RLS).
+administrative assignments, and audit history. Phase 2D adds administrator authentication,
+and Phase 3B adds the store currency foundation. Row-level security (RLS) remains future
+work.
 
 ## Tables and ownership
 
@@ -56,6 +57,13 @@ Privileges are explicit per table rather than schema-wide defaults. Future migra
 must grant only the access needed by each new object and must not grant access to
 `alembic_version`.
 
+Migration `0005` grants runtime `SELECT` only on the maintained global `currencies`
+catalog. It grants `SELECT` and `INSERT` on `store_currency_settings`,
+`store_enabled_currencies`, and `price_lists`, while withholding `UPDATE` and `DELETE`. See
+`docs/database/currency-foundation.md` for initialization and catalog-maintenance rules.
+The global catalog retains every current ISO List One entry and explicitly separates its
+reference classification from storefront selectability.
+
 ## Migration order
 
 1. `0001` creates stores and users.
@@ -63,6 +71,9 @@ must grant only the access needed by each new object and must not grant access t
 3. `0003` creates audit logs and applies runtime grants.
 4. `0004` creates administrator credentials, sessions, login throttles, and their
    explicit runtime grants.
+5. `0005` creates and seeds the currency catalog, then creates store currency settings,
+   enabled currencies, a default price-list foundation, and their explicit runtime
+   grants.
 
 Downgrade revokes runtime grants before removing the tables. Migrations run only with
 the Phase 2A `MIGRATION_DATABASE_URL`; the runtime URL cannot own or migrate objects.

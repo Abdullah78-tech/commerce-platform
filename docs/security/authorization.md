@@ -30,12 +30,12 @@ This application boundary remains necessary after RLS is introduced.
 
 The source-of-truth permission matrix is `app.security.permissions.ROLE_PERMISSIONS`.
 Every role receives the common read permissions for the store, domains, products,
-orders, and inventory.
+orders, inventory, and store settings.
 
 | Role | Additional permissions |
 | --- | --- |
 | `store_owner` | Every store permission, including ownership transfer |
-| `store_admin` | Store/domain administration, membership management, and product/order/inventory management |
+| `store_admin` | Store/domain/settings administration, membership management, and product/order/inventory management |
 | `product_manager` | Product management |
 | `order_manager` | Order management |
 | `inventory_manager` | Inventory management |
@@ -64,5 +64,8 @@ administrative events use `authorization_scope=store`.
 Audit events contain action names and record identifiers only. They must never include
 credentials, tokens, session data, request bodies, or payment data.
 
-Only authentication login and logout routes are exposed in Phase 2D. Store and product
-administration routes remain unavailable.
+Phase 3B exposes authenticated currency catalog search, store currency settings read,
+and one-time initialization routes. Initialization requires `store_settings:manage`,
+derives the store and actor from `StoreAccessContext`, and records
+`store_currency.initialized` in the same transaction. No route replaces an initialized
+currency. Store-management and product administration routes remain unavailable.
