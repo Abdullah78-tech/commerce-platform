@@ -82,3 +82,12 @@ and suspended stores deny access immediately.
 Catalog mutations emit the identifier-only events listed in the catalog foundation
 document. A platform super-admin event uses platform authorization scope and the target
 store ID. The data mutation and its event share the request transaction.
+
+Phase 3D-A applies the same `product:read` and `product:manage` permissions to selling
+unit reads, option and value administration, variant reads and writes, previews,
+generation, and search. Option and variant writes derive ownership and actor IDs from
+`StoreAccessContext`; none can be supplied in a request body. Identifier-only events
+cover option and value creation, update, reorder, and archive, plus variant creation,
+update, archive, and generation. Platform actions preserve platform authorization scope.
+See [Product options and variants](../database/variants-foundation.md) for lifecycle
+and concurrency rules.

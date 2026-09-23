@@ -1,9 +1,10 @@
 # Catalog taxonomy and product foundation
 
 Phase 3C adds store-owned categories, curated collections, basic draft products, and
-historical product assignments. Variants, options, specifications, images, prices,
-inventory, promotions, themes, bulk operations, storefront APIs, and frontend pages are
-outside this phase.
+historical product assignments. Phase 3D-A extends draft products with options and
+variants; see [Product options and variants](variants-foundation.md). Specifications,
+images, prices, inventory, promotions, themes, bulk operations, storefront APIs, and
+frontend pages remain outside this foundation.
 
 ## Data model
 
@@ -23,8 +24,9 @@ first; the store lock keeps that check consistent with concurrent taxonomy chang
 
 Products begin in `draft` and contain name, slug, short and long descriptions, an
 optimistic `version`, publication timestamps, archival state, and soft-deletion state.
-They deliberately contain no currency. Phase 3C rejects activation because variants,
-prices, and images do not exist yet. Physical deletion is unavailable.
+They deliberately contain no currency. Activation remains blocked pending the Phase
+3D-B price and readiness work. Physical deletion is unavailable. A product with a
+current variant must archive its variants before it can be archived.
 
 `product_category_assignments` and `product_collection_assignments` include `store_id`
 and composite foreign keys to both sides. A partial unique index allows one current row

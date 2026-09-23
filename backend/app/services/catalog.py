@@ -10,6 +10,7 @@ from app.models.product import Product
 from app.models.product_category_assignment import ProductCategoryAssignment
 from app.models.product_collection_assignment import ProductCollectionAssignment
 from app.repositories.catalog import CatalogRepository
+from app.repositories.variants import VariantRepository
 from app.schemas.catalog import (
     AssignmentInput,
     CategoryCreateRequest,
@@ -39,6 +40,7 @@ class CatalogService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._repository = CatalogRepository(session)
+        self._variants = VariantRepository(session)
         self._audit = AuditService(session)
 
     async def _lock_store(self, context: StoreAccessContext) -> None:
@@ -433,6 +435,8 @@ class CatalogService:
         assert product is not None
         if product.status == "archived":
             raise CatalogConflictError
+        if await self._variants.has_current_variants(context=context, product_id=product.id):
+            raise CatalogValidationError("Archive product variants before archiving the product")
         now = _now()
         product.status = "archived"
         product.archived_at = now
