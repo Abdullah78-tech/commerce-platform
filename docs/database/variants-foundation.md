@@ -1,8 +1,8 @@
 # Product options and variants
 
 Phase 3D-A adds selling units, product options and values, listed product variants,
-and variant selections. A product is still a draft catalog record. Prices and product
-readiness are Phase 3D-B work, so neither products nor variants can be activated yet.
+and variant selections. Phase 3D-B adds prices and controlled activation; see
+[Variant pricing and catalog readiness](variant-pricing-readiness.md).
 
 ## Terms and lifecycle
 

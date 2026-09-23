@@ -1,7 +1,16 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,6 +32,7 @@ class PriceList(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="archived_at_not_before_created_at",
         ),
         CheckConstraint("updated_at >= created_at", name="updated_at_not_before_created_at"),
+        UniqueConstraint("store_id", "id", name="uq_price_lists_store_id_id"),
         Index("ix_price_lists_store_currency", "store_id", "currency_code"),
         Index(
             "uq_price_lists_default_per_store",

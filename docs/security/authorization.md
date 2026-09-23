@@ -91,3 +91,12 @@ cover option and value creation, update, reorder, and archive, plus variant crea
 update, archive, and generation. Platform actions preserve platform authorization scope.
 See [Product options and variants](../database/variants-foundation.md) for lifecycle
 and concurrency rules.
+
+Phase 3D-B uses the same permissions for variant prices and controlled activation.
+`product:read` covers price reads and readiness evaluation; `product:manage` covers
+price writes and activation. Browser requests cannot supply store ownership, actor
+identity, authorization role, or readiness decisions. Runtime services re-read all
+readiness state after taking store, product, and child locks. Price and activation
+events contain identifiers only, and platform super-admin actions retain platform audit
+scope. `commerce_auth` has no pricing or catalog access. See
+[Variant pricing and catalog readiness](../database/variant-pricing-readiness.md).

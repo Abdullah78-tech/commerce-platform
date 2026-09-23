@@ -16,6 +16,7 @@ from app.models.product_collection_assignment import ProductCollectionAssignment
 from app.models.product_option import ProductOption
 from app.models.product_option_value import ProductOptionValue
 from app.models.product_variant import ProductVariant
+from app.models.product_variant_price import ProductVariantPrice
 from app.models.product_variant_value import ProductVariantValue
 from app.models.selling_unit import SellingUnit
 from app.models.store import Store
@@ -42,6 +43,7 @@ __all__ = [
     "ProductOption",
     "ProductOptionValue",
     "ProductVariant",
+    "ProductVariantPrice",
     "ProductVariantValue",
     "SellingUnit",
     "Store",

@@ -211,6 +211,7 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             "product_collection_assignments",
             "product_option_values",
             "product_options",
+            "product_variant_prices",
             "product_variant_values",
             "product_variants",
             "products",
@@ -606,6 +607,68 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
                AND NOT has_table_privilege('commerce_runtime', 'currencies', 'DELETE')
             """,
         )
+        assert await scalar(
+            MIGRATION_URL,
+            """
+            SELECT has_table_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'SELECT'
+                   )
+               AND has_table_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'INSERT'
+                   )
+               AND NOT has_table_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'UPDATE'
+                   )
+               AND NOT has_table_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'DELETE'
+                   )
+               AND NOT has_table_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'TRUNCATE'
+                   )
+               AND has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'amount_minor', 'UPDATE'
+                   )
+               AND has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'version', 'UPDATE'
+                   )
+               AND has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'updated_at', 'UPDATE'
+                   )
+               AND NOT has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'id', 'UPDATE'
+                   )
+               AND NOT has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'store_id', 'UPDATE'
+                   )
+               AND NOT has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'product_id', 'UPDATE'
+                   )
+               AND NOT has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'product_variant_id', 'UPDATE'
+                   )
+               AND NOT has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'price_list_id', 'UPDATE'
+                   )
+               AND NOT has_column_privilege(
+                       'commerce_runtime', 'product_variant_prices', 'created_at', 'UPDATE'
+                   )
+               AND NOT has_table_privilege(
+                       'commerce_auth', 'product_variant_prices', 'SELECT'
+                   )
+               AND NOT has_table_privilege(
+                       'commerce_auth', 'product_variant_prices', 'INSERT'
+                   )
+               AND NOT has_any_column_privilege(
+                       'commerce_auth', 'product_variant_prices', 'UPDATE'
+                   )
+            """,
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            "UPDATE product_variant_prices SET store_id = store_id",
+        )
+        await expect_database_error(RUNTIME_URL, "DELETE FROM product_variant_prices")
+        await expect_database_error(RUNTIME_URL, "TRUNCATE TABLE product_variant_prices")
 
     asyncio.run(verify())
 
@@ -648,6 +711,38 @@ async def runtime_authentication_privileges_are_contracted() -> bool:
                 'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'
             ]) AS privileges(privilege_type)
             """,
+        )
+    )
+
+
+@requires_database
+def test_variant_price_migration_round_trip(migrated_database: None) -> None:
+    config = alembic_config()
+    command.downgrade(config, "0009")
+    try:
+        assert not asyncio.run(
+            scalar(
+                MIGRATION_URL,
+                "SELECT to_regclass('public.product_variant_prices') IS NOT NULL",
+            )
+        )
+        assert not asyncio.run(
+            scalar(
+                MIGRATION_URL,
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'uq_price_lists_store_id_id'
+                )
+                """,
+            )
+        )
+    finally:
+        command.upgrade(config, "head")
+    assert asyncio.run(
+        scalar(
+            MIGRATION_URL,
+            "SELECT to_regclass('public.product_variant_prices') IS NOT NULL",
         )
     )
 

@@ -27,6 +27,11 @@ assignments, currency configuration, catalog and variant tables. Runtime also re
 SELECT and INSERT on `audit_logs`: authorization and business services reload current
 user state and create business audit events through this connection.
 
+Migration `0010` grants runtime SELECT and INSERT on `product_variant_prices` plus
+UPDATE only on `amount_minor`, `version`, and `updated_at`. Runtime has no table-level
+UPDATE, DELETE, TRUNCATE, sequence privilege, or ownership on that table. Authentication
+receives no price-table privilege.
+
 `commerce_auth` has the following final application-table privileges:
 
 | Table | Table privileges | UPDATE columns |

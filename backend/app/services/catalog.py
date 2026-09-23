@@ -408,8 +408,10 @@ class CatalogService:
             raise CatalogValidationError("Archived products cannot be updated")
         if payload.status == "active":
             raise ProductActivationUnavailableError(
-                "Products cannot be activated before variants and prices are implemented"
+                "Use the product activation endpoint after resolving readiness blockers"
             )
+        if product.status == "active" and payload.status == "draft":
+            raise CatalogValidationError("Active products cannot be returned to draft status")
         for field in payload.model_fields_set - {"expected_version"}:
             setattr(product, field, getattr(payload, field))
         product.version += 1

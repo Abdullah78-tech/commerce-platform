@@ -430,6 +430,7 @@ async def test_auth_role_flags_grants_and_denials() -> None:
                 "product_option_values",
                 "product_variants",
                 "product_variant_values",
+                "product_variant_prices",
             ):
                 for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
                     assert not await connection.scalar(

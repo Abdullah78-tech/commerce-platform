@@ -1,8 +1,10 @@
 # Store currency foundation
 
 Phase 3B adds the currency reference catalog and the one-time store currency
-initialization needed before catalog prices exist. It does not add products, variant
-prices, inventory, promotions, themes, storefront pages, carts, checkout, or orders.
+initialization required by later catalog prices. Phase 3D-B derives every variant price
+currency from a price list; see
+[Variant pricing and catalog readiness](variant-pricing-readiness.md). Inventory,
+promotions, themes, storefront pages, carts, checkout, and orders remain deferred.
 
 ## ISO 4217 catalog
 
