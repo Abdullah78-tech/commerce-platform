@@ -82,7 +82,7 @@ def hash_secret(value: str) -> str:
 
 
 class AuthenticationService:
-    def __init__(self, session: AsyncSession, settings: Settings) -> None:
+    def __init__(self, session: AsyncSession, settings: Settings | None) -> None:
         self._session = session
         self._settings = settings
         self._repository = AuthenticationRepository(session)
@@ -97,7 +97,7 @@ class AuthenticationService:
         await self._session.flush()
         self._session.add(AdminCredential(user_id=user.id, password_hash=hash_password(password)))
         self._session.add(PlatformRoleAssignment(user_id=user.id, role="platform_super_admin"))
-        self._record_audit(
+        await self._record_audit(
             authorization_scope="system",
             actor_user_id=None,
             action="authentication.initial_super_admin_created",
@@ -107,17 +107,19 @@ class AuthenticationService:
         return user.id
 
     async def login(self, *, email: str, password: str) -> CreatedAdminSession:
-        now = datetime.now(UTC)
+        settings = self._require_settings()
         try:
             normalized_email = normalize_email(email)
         except ValueError:
             normalized_email = email.strip().lower()[:320]
         identifier_hash = hash_secret(normalized_email)
         await self._repository.lock_login_identifier(identifier_hash)
+        now: datetime | None = await self._session.scalar(sa.select(sa.func.clock_timestamp()))
+        if now is None:
+            raise RuntimeError("Database clock is unavailable")
         throttle = await self._repository.get_throttle(identifier_hash)
         if throttle is not None and throttle.blocked_until is not None:
             if throttle.blocked_until > now:
-                self._record_login_failure(None, "authentication.login_rate_limited")
                 retry_after = max(1, int((throttle.blocked_until - now).total_seconds()))
                 raise LoginRateLimitedError(retry_after)
 
@@ -133,12 +135,13 @@ class AuthenticationService:
         )
         account_active = user is not None and user.status == "active" and user.deleted_at is None
         if not password_valid or not account_active:
-            blocked_until = self._record_failed_attempt(throttle, identifier_hash, now)
-            self._record_login_failure(
+            blocked_until = self._record_failed_attempt(throttle, identifier_hash, now, settings)
+            await self._record_login_failure(
                 user.id if user is not None else None,
                 "authentication.login_failed",
             )
             if blocked_until is not None:
+                await self._record_login_failure(None, "authentication.login_rate_limited")
                 raise LoginRateLimitedError(max(1, int((blocked_until - now).total_seconds())))
             raise InvalidCredentialsError
 
@@ -151,7 +154,7 @@ class AuthenticationService:
 
         token = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(32)
-        expires_at = now + timedelta(minutes=self._settings.admin_session_ttl_minutes)
+        expires_at = now + timedelta(minutes=settings.admin_session_ttl_minutes)
         admin_session = AdminSession(
             user_id=user.id,
             token_hash=hash_secret(token),
@@ -162,7 +165,7 @@ class AuthenticationService:
         )
         self._session.add(admin_session)
         await self._session.flush()
-        self._record_audit(
+        await self._record_audit(
             authorization_scope="platform",
             actor_user_id=user.id,
             action="authentication.login_succeeded",
@@ -213,7 +216,7 @@ class AuthenticationService:
         ):
             raise InvalidSessionError
         admin_session.revoked_at = now
-        self._record_audit(
+        await self._record_audit(
             authorization_scope="platform",
             actor_user_id=principal.user_id,
             action="authentication.logout",
@@ -226,8 +229,9 @@ class AuthenticationService:
         throttle: AdminLoginThrottle | None,
         identifier_hash: str,
         now: datetime,
+        settings: Settings,
     ) -> datetime | None:
-        window = timedelta(minutes=self._settings.admin_login_window_minutes)
+        window = timedelta(minutes=settings.admin_login_window_minutes)
         if throttle is None:
             throttle = AdminLoginThrottle(
                 identifier_hash=identifier_hash,
@@ -242,11 +246,14 @@ class AuthenticationService:
             throttle.blocked_until = None
         throttle.failure_count += 1
         throttle.updated_at = now
-        if throttle.failure_count >= self._settings.admin_login_max_failures:
-            throttle.blocked_until = now + timedelta(
-                minutes=self._settings.admin_login_block_minutes
-            )
+        if throttle.failure_count >= settings.admin_login_max_failures:
+            throttle.blocked_until = now + timedelta(minutes=settings.admin_login_block_minutes)
         return throttle.blocked_until
+
+    def _require_settings(self) -> Settings:
+        if self._settings is None:
+            raise RuntimeError("Authentication settings are required for login")
+        return self._settings
 
     def _reset_throttle(
         self,
@@ -268,8 +275,8 @@ class AuthenticationService:
         throttle.blocked_until = None
         throttle.updated_at = now
 
-    def _record_login_failure(self, subject_id: UUID | None, action: str) -> None:
-        self._record_audit(
+    async def _record_login_failure(self, subject_id: UUID | None, action: str) -> None:
+        await self._record_audit(
             authorization_scope="system",
             actor_user_id=None,
             action=action,
@@ -277,7 +284,7 @@ class AuthenticationService:
             subject_id=subject_id,
         )
 
-    def _record_audit(
+    async def _record_audit(
         self,
         *,
         authorization_scope: str,
@@ -286,8 +293,10 @@ class AuthenticationService:
         subject_type: str,
         subject_id: UUID | None,
     ) -> None:
-        self._session.add(
-            AuditLog(
+        await self._session.execute(
+            sa.insert(AuditLog)
+            .inline()
+            .values(
                 authorization_scope=authorization_scope,
                 store_id=None,
                 actor_user_id=actor_user_id,

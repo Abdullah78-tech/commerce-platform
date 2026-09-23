@@ -1,16 +1,40 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
+from app.database.session import dispose_session_factories
+from app.security.body_limit import BodyLimitMiddleware
 
 
 def create_application() -> FastAPI:
     settings = get_settings()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        try:
+            yield
+        finally:
+            await dispose_session_factories()
+
     application = FastAPI(
         title=settings.app_name,
         debug=settings.debug,
         version="0.1.0",
+        lifespan=lifespan,
+    )
+    application.add_middleware(
+        BodyLimitMiddleware,
+        maximum=settings.request_body_max_bytes,
+        auth_maximum=settings.auth_body_max_bytes,
+        api_prefix=settings.api_v1_prefix,
+    )
+    application.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=settings.trusted_hosts or ["localhost", "127.0.0.1", "testserver"],
     )
     application.add_middleware(
         CORSMiddleware,

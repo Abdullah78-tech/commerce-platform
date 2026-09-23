@@ -184,6 +184,7 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
         )
         assert tables == [
             "admin_credentials",
+            "admin_login_rate_limits",
             "admin_login_throttles",
             "admin_sessions",
             "audit_logs",
@@ -213,6 +214,15 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             SELECT bool_and(tableowner = 'commerce_migration')
             FROM pg_tables
             WHERE schemaname = 'public'
+            """,
+        )
+        assert not await scalar(
+            MIGRATION_URL,
+            """
+            SELECT has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'SELECT')
+                OR has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'INSERT')
+                OR has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'UPDATE')
+                OR has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'DELETE')
             """,
         )
         assert await scalar(

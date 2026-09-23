@@ -13,13 +13,20 @@ from alembic.config import Config
 from fastapi import Depends
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.dependencies.authorization import require_store_permission
-from app.core.config import get_settings, validate_database_url
-from app.database.session import get_async_session_factory
+from app.core.config import Settings, get_settings, validate_database_url
+from app.database.session import (
+    get_async_engine,
+    get_async_session_factory,
+    get_auth_async_engine,
+    get_auth_async_session_factory,
+)
 from app.main import create_application
 from app.models.admin_credential import AdminCredential
+from app.models.admin_login_rate_limit import AdminLoginRateLimit
+from app.models.admin_login_throttle import AdminLoginThrottle
 from app.models.admin_session import AdminSession
 from app.models.audit_log import AuditLog
 from app.models.store import Store
@@ -34,19 +41,23 @@ from app.services.authentication import (
     SESSION_COOKIE_NAME,
     AuthenticationService,
     BootstrapNotAllowedError,
+    InvalidCredentialsError,
+    LoginRateLimitedError,
     hash_secret,
 )
+from app.services.login_limit import LoginLimiter
 
 BACKEND_DIRECTORY = Path(__file__).resolve().parents[2]
 MIGRATION_URL = os.getenv("PHASE2D_MIGRATION_DATABASE_URL", "")
 RUNTIME_URL = os.getenv("PHASE2D_RUNTIME_DATABASE_URL", "")
+AUTH_URL = os.getenv("PHASE2D_AUTH_DATABASE_URL", "")
 ADMIN_EMAIL = "initial-admin@example.com"
 ADMIN_PASSWORD = "initial administrator password"
 STORE_ADMIN_EMAIL = "store-admin@example.com"
 STORE_ADMIN_PASSWORD = "store administrator password"
 
 pytestmark = pytest.mark.skipif(
-    not MIGRATION_URL and not RUNTIME_URL,
+    not all((MIGRATION_URL, RUNTIME_URL, AUTH_URL)),
     reason="requires fresh Phase 2D PostgreSQL migration and runtime URLs",
 )
 
@@ -57,19 +68,26 @@ async def preflight_disposable_database() -> None:
     expected = os.getenv("PHASE2D_EXPECTED_DATABASE", "")
     if not expected.startswith("phase2d_test_") or not expected.removeprefix("phase2d_test_"):
         raise RuntimeError("Expected database must have a unique phase2d_test_ name")
-    for url, role in ((MIGRATION_URL, "commerce_migration"), (RUNTIME_URL, "commerce_runtime")):
+    for url, role in (
+        (MIGRATION_URL, "commerce_migration"),
+        (RUNTIME_URL, "commerce_runtime"),
+        (AUTH_URL, "commerce_auth"),
+    ):
         validate_database_url("Phase 2D test URL", url, role, False)
     migration = make_url(MIGRATION_URL)
     runtime = make_url(RUNTIME_URL)
+    auth = make_url(AUTH_URL)
     if (
         migration.database != expected
         or runtime.database != expected
+        or auth.database != expected
         or (migration.host, migration.port or 5432) != (runtime.host, runtime.port or 5432)
+        or (auth.host, auth.port or 5432) != (runtime.host, runtime.port or 5432)
     ):
         raise RuntimeError("Both URLs must target the expected disposable database")
 
     identities: list[tuple[Any, ...]] = []
-    for url in (MIGRATION_URL, RUNTIME_URL):
+    for url in (MIGRATION_URL, RUNTIME_URL, AUTH_URL):
         engine = create_async_engine(url)
         try:
             async with engine.connect() as connection, connection.begin():
@@ -109,32 +127,45 @@ def migrated_database() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as environment:
         environment.setenv("MIGRATION_DATABASE_URL", MIGRATION_URL)
         environment.setenv("DATABASE_URL", RUNTIME_URL)
+        environment.setenv("AUTH_DATABASE_URL", AUTH_URL)
+        environment.setenv(
+            "COMMERCE_LOGIN_LIMIT_HMAC_KEY", "integration-only-secret-longer-than-32-chars"
+        )
         environment.setenv("COMMERCE_ENVIRONMENT", "test")
         get_settings.cache_clear()
         get_async_session_factory.cache_clear()
+        get_auth_async_session_factory.cache_clear()
+        get_async_engine.cache_clear()
+        get_auth_async_engine.cache_clear()
         config = Config(str(BACKEND_DIRECTORY / "alembic.ini"))
         command.upgrade(config, "head")
         try:
             yield
         finally:
             get_async_session_factory.cache_clear()
+            get_auth_async_session_factory.cache_clear()
+            get_async_engine.cache_clear()
+            get_auth_async_engine.cache_clear()
             command.downgrade(config, "base")
             get_settings.cache_clear()
 
 
 async def create_initial_data() -> tuple[User, Store, Store]:
-    factory = get_async_session_factory()
-    async with factory.begin() as session:
+    owner_engine = create_async_engine(MIGRATION_URL)
+    owner_factory = async_sessionmaker(owner_engine, expire_on_commit=False)
+    async with owner_factory.begin() as session:
         await AuthenticationService(session, get_settings()).bootstrap_initial_super_admin(
             email=ADMIN_EMAIL,
             password=ADMIN_PASSWORD,
         )
-    async with factory.begin() as session:
+    async with owner_factory.begin() as session:
         with pytest.raises(BootstrapNotAllowedError):
             await AuthenticationService(session, get_settings()).bootstrap_initial_super_admin(
                 email="second-initial-admin@example.com",
                 password=ADMIN_PASSWORD,
             )
+    await owner_engine.dispose()
+    factory = get_async_session_factory()
     async with factory.begin() as session:
         store_admin = User(email=STORE_ADMIN_EMAIL, status="active")
         allowed_store = Store(name="Allowed Store", slug="auth-allowed")
@@ -216,7 +247,7 @@ async def test_authentication_sessions_csrf_and_store_authorization() -> None:
             "/api/v1/admin/auth/login",
             json={"email": "oversized@example.com", "password": "x" * 1025},
         )
-        assert oversized.status_code == 401
+        assert oversized.status_code == 422
 
         logged_in = await client.post(
             "/api/v1/admin/auth/login",
@@ -306,6 +337,13 @@ async def test_authentication_sessions_csrf_and_store_authorization() -> None:
         )
         assert still_limited.status_code == 429
         assert "Retry-After" in still_limited.headers
+        async with get_async_session_factory().begin() as session:
+            limited_events = await session.scalar(
+                sa.select(sa.func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == "authentication.login_rate_limited")
+            )
+            assert limited_events == 1
 
         client.cookies.clear()
         super_admin_login = await client.post(
@@ -327,3 +365,244 @@ async def test_authentication_sessions_csrf_and_store_authorization() -> None:
             "authentication.logout",
             "authorization.platform_store_access",
         } <= actions
+
+
+async def test_auth_role_flags_grants_and_denials() -> None:
+    engine = create_async_engine(AUTH_URL)
+    try:
+        async with engine.connect() as connection:
+            role = (
+                await connection.execute(
+                    sa.text("""
+                    SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole,
+                           rolreplication, rolbypassrls
+                    FROM pg_catalog.pg_roles WHERE rolname = current_user
+                """)
+                )
+            ).one()
+            assert role == (True, False, False, False, False, False)
+            assert await connection.scalar(sa.text("SELECT current_user")) == "commerce_auth"
+            assert not await connection.scalar(
+                sa.text("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_catalog.pg_auth_members memberships
+                        WHERE memberships.member = (
+                            SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user
+                        )
+                    )
+                """)
+            )
+            assert not await connection.scalar(
+                sa.text("SELECT has_schema_privilege(current_user, 'public', 'CREATE')")
+            )
+            assert not await connection.scalar(
+                sa.text("SELECT has_database_privilege(current_user, current_database(), 'TEMP')")
+            )
+            for table in (
+                "users",
+                "admin_credentials",
+                "admin_sessions",
+                "admin_login_throttles",
+                "admin_login_rate_limits",
+            ):
+                assert await connection.scalar(
+                    sa.text("SELECT has_table_privilege(current_user, :table, 'SELECT')"),
+                    {"table": table},
+                )
+            for table in (
+                "stores",
+                "store_memberships",
+                "platform_role_assignments",
+                "categories",
+                "products",
+                "product_variants",
+            ):
+                for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+                    assert not await connection.scalar(
+                        sa.text("SELECT has_table_privilege(current_user, :table, :privilege)"),
+                        {"table": table, "privilege": privilege},
+                    )
+            assert await connection.scalar(
+                sa.text("SELECT has_table_privilege(current_user, 'audit_logs', 'INSERT')")
+            )
+            assert not await connection.scalar(
+                sa.text("SELECT has_table_privilege(current_user, 'audit_logs', 'SELECT')")
+            )
+            table_privileges = {
+                "users": {"SELECT"},
+                "admin_credentials": {"SELECT"},
+                "admin_sessions": {"SELECT", "INSERT"},
+                "admin_login_throttles": {"SELECT", "INSERT"},
+                "admin_login_rate_limits": {"SELECT", "INSERT"},
+                "audit_logs": {"INSERT"},
+            }
+            for table, expected in table_privileges.items():
+                actual = set(
+                    (
+                        await connection.scalars(
+                            sa.text("""
+                                SELECT privilege_type
+                                FROM information_schema.role_table_grants
+                                WHERE grantee = 'commerce_auth' AND table_name = :table
+                            """),
+                            {"table": table},
+                        )
+                    ).all()
+                )
+                assert actual == expected
+            for table in (
+                "admin_credentials",
+                "admin_sessions",
+                "admin_login_throttles",
+                "admin_login_rate_limits",
+                "audit_logs",
+            ):
+                for privilege in ("DELETE", "TRUNCATE"):
+                    assert not await connection.scalar(
+                        sa.text("SELECT has_table_privilege(current_user, :table, :privilege)"),
+                        {"table": table, "privilege": privilege},
+                    )
+            for table in (
+                "admin_credentials",
+                "admin_sessions",
+                "admin_login_throttles",
+                "admin_login_rate_limits",
+            ):
+                assert not await connection.scalar(
+                    sa.text(
+                        "SELECT EXISTS (SELECT 1 FROM information_schema.role_table_grants "
+                        "WHERE grantee = 'commerce_auth' AND table_name = :table "
+                        "AND privilege_type = 'UPDATE')"
+                    ),
+                    {"table": table},
+                )
+            allowed = {
+                "admin_credentials": {"password_hash", "password_changed_at"},
+                "admin_sessions": {"last_seen_at", "revoked_at"},
+                "admin_login_throttles": {
+                    "failure_count",
+                    "window_started_at",
+                    "blocked_until",
+                    "updated_at",
+                },
+                "admin_login_rate_limits": {
+                    "attempt_count",
+                    "window_started_at",
+                    "expires_at",
+                    "updated_at",
+                },
+            }
+            for table, columns in allowed.items():
+                actual_update_columns = set(
+                    (
+                        await connection.scalars(
+                            sa.text("""
+                                SELECT column_name
+                                FROM information_schema.column_privileges
+                                WHERE grantee = 'commerce_auth'
+                                  AND table_name = :table
+                                  AND privilege_type = 'UPDATE'
+                            """),
+                            {"table": table},
+                        )
+                    ).all()
+                )
+                assert actual_update_columns == columns
+                for column in columns:
+                    assert await connection.scalar(
+                        sa.text(
+                            "SELECT has_column_privilege(current_user, :table, :column, 'UPDATE')"
+                        ),
+                        {"table": table, "column": column},
+                    )
+                for column in ("user_id", "scope", "key_hash", "created_at"):
+                    exists = await connection.scalar(
+                        sa.text(
+                            "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+                            "WHERE table_name = :table AND column_name = :column)"
+                        ),
+                        {"table": table, "column": column},
+                    )
+                    if exists:
+                        assert not await connection.scalar(
+                            sa.text(
+                                "SELECT has_column_privilege(current_user, :table, "
+                                ":column, 'UPDATE')"
+                            ),
+                            {"table": table, "column": column},
+                        )
+    finally:
+        await engine.dispose()
+
+
+async def test_email_throttle_is_atomic_under_concurrency() -> None:
+    settings = get_settings()
+    email = "concurrent-unknown@example.com"
+
+    async def fail_login() -> None:
+        async with get_auth_async_session_factory().begin() as session:
+            try:
+                await AuthenticationService(session, settings).login(
+                    email=email, password="incorrect password"
+                )
+            except (InvalidCredentialsError, LoginRateLimitedError):
+                pass
+
+    await asyncio.gather(*(fail_login() for _ in range(settings.admin_login_max_failures)))
+    async with get_auth_async_session_factory()() as session:
+        throttle = await session.get(AdminLoginThrottle, hash_secret(email))
+        assert throttle is not None
+        assert throttle.failure_count == settings.admin_login_max_failures
+        assert throttle.blocked_until is not None
+
+
+async def test_shared_limiter_client_hour_global_and_concurrency() -> None:
+    from fastapi import Request
+
+    def request(address: str) -> Request:
+        return Request({"type": "http", "client": (address, 1234), "headers": []})
+
+    async def attempt(settings: Settings, address: str) -> int | None:
+        async with get_auth_async_session_factory().begin() as session:
+            return await LoginLimiter(session, settings).check(request(address))
+
+    base: dict[str, object] = {
+        "environment": "test",
+        "auth_database_url": AUTH_URL,
+        "login_client_five_minute_max": 2,
+        "login_client_hour_max": 100,
+        "login_global_minute_max": 100,
+    }
+    five = Settings.model_validate(base | {"login_limit_hmac_key": "five-minute-test-key"})
+    outcomes = await asyncio.gather(*(attempt(five, "192.0.2.10") for _ in range(3)))
+    assert sum(item is None for item in outcomes) == 2
+    assert sum(item is not None for item in outcomes) == 1
+
+    hour = Settings.model_validate(
+        base
+        | {
+            "login_client_five_minute_max": 100,
+            "login_client_hour_max": 2,
+            "login_limit_hmac_key": "hour-test-key",
+        }
+    )
+    hourly = [await attempt(hour, "192.0.2.11") for _ in range(3)]
+    assert hourly[0:2] == [None, None]
+    assert hourly[2] is not None
+
+    global_settings = Settings.model_validate(
+        base
+        | {
+            "login_client_five_minute_max": 100,
+            "login_global_minute_max": 2,
+            "login_limit_hmac_key": "global-test-key",
+        }
+    )
+    assert await attempt(global_settings, "192.0.2.12") is None
+    assert await attempt(global_settings, "192.0.2.13") is None
+    assert await attempt(global_settings, "192.0.2.14") is not None
+
+    async with get_auth_async_session_factory()() as session:
+        rows = (await session.scalars(sa.select(AdminLoginRateLimit))).all()
+        assert all("192.0.2." not in row.key_hash for row in rows)
+        assert all(len(row.key_hash) == 64 for row in rows)

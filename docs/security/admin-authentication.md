@@ -8,7 +8,7 @@ to audit events.
 
 ## Initial platform super-admin
 
-After applying migration `0004`, an operator with the runtime database configuration
+After applying migration `0008`, an operator with the migration database configuration
 creates the first account interactively from `backend/`:
 
 ```powershell
@@ -55,5 +55,6 @@ same request or operator transaction. Failed login responses are returned normal
 the throttle and audit transaction commits; unexpected failures roll it back.
 
 Migration `0004` creates `admin_credentials`, `admin_sessions`, and
-`admin_login_throttles`. The runtime role receives only `SELECT`, `INSERT`, and `UPDATE`
-on these tables. No sequence, ownership, schema-creation, or delete privilege is added.
+`admin_login_throttles`. Migration `0008` adds shared login counters and the separate
+`commerce_auth` role grants. The old runtime authentication grants remain until
+Phase 3S-B. See [Phase 3S-A hardening](phase-3s-a.md).

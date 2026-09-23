@@ -1,28 +1,61 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
 
 @lru_cache
-def get_async_session_factory() -> async_sessionmaker[AsyncSession]:
+def get_async_engine() -> AsyncEngine:
     settings = get_settings()
-    if settings.environment == "test":
-        engine = create_async_engine(
-            settings.require_database_url(),
-            poolclass=NullPool,
-        )
-    else:
-        engine = create_async_engine(
-            settings.require_database_url(),
-            pool_pre_ping=True,
-        )
-    return async_sessionmaker(engine, expire_on_commit=False)
+    return _engine(settings.require_database_url(), settings.environment)
+
+
+@lru_cache
+def get_auth_async_engine() -> AsyncEngine:
+    settings = get_settings()
+    return _engine(settings.require_auth_database_url(), settings.environment)
+
+
+@lru_cache
+def get_async_session_factory() -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(get_async_engine(), expire_on_commit=False)
+
+
+@lru_cache
+def get_auth_async_session_factory() -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(get_auth_async_engine(), expire_on_commit=False)
+
+
+def _engine(url: str, environment: str) -> AsyncEngine:
+    if environment == "test":
+        return create_async_engine(url, poolclass=NullPool)
+    return create_async_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_timeout=5)
+
+
+async def dispose_session_factories() -> None:
+    get_async_session_factory.cache_clear()
+    get_auth_async_session_factory.cache_clear()
+    if get_async_engine.cache_info().currsize:
+        await get_async_engine().dispose()
+        get_async_engine.cache_clear()
+    if get_auth_async_engine.cache_info().currsize:
+        await get_auth_async_engine().dispose()
+        get_auth_async_engine.cache_clear()
 
 
 async def get_database_session() -> AsyncIterator[AsyncSession]:
     async with get_async_session_factory().begin() as session:
+        yield session
+
+
+async def get_auth_database_session() -> AsyncIterator[AsyncSession]:
+    async with get_auth_async_session_factory().begin() as session:
         yield session

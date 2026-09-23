@@ -16,9 +16,10 @@ Copy-Item frontend/.env.example frontend/.env.local
 
 Never commit the populated files.
 
-Set all three root database passwords and both backend URLs as described in
+Set all four root database passwords and three backend URLs as described in
 [database roles and initialization](../database/roles.md). FastAPI uses `DATABASE_URL`
 with `commerce_runtime`; Alembic uses `MIGRATION_DATABASE_URL` with `commerce_migration`.
+Set `COMMERCE_LOGIN_LIMIT_HMAC_KEY` to a distinct random secret.
 Initialization only runs on a new data directory. Preserve existing database volumes;
 changing to the PostgreSQL 18 image and volume target is not an in-place data upgrade.
 
@@ -33,11 +34,12 @@ uv sync --project backend --all-groups
 
 ```shell
 docker compose up -d
-uv run --project backend uvicorn app.main:app --app-dir backend --reload
+uv run --project backend uvicorn app.main:app --app-dir backend --reload --no-proxy-headers
 pnpm frontend:dev
 ```
 
 The frontend is available at `http://localhost:3000`, the API at `http://localhost:8000`, and the API health endpoint at `http://localhost:8000/api/v1/health`.
+Compose is development-only. PostgreSQL binds to loopback; Valkey has no host port.
 
 ## Validation
 

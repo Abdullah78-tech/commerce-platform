@@ -1,6 +1,7 @@
 """Import every mapped model so Alembic registers it in Base.metadata."""
 
 from app.models.admin_credential import AdminCredential
+from app.models.admin_login_rate_limit import AdminLoginRateLimit
 from app.models.admin_login_throttle import AdminLoginThrottle
 from app.models.admin_session import AdminSession
 from app.models.audit_log import AuditLog
@@ -27,6 +28,7 @@ from app.models.user import User
 __all__ = [
     "AdminCredential",
     "AdminLoginThrottle",
+    "AdminLoginRateLimit",
     "AdminSession",
     "AuditLog",
     "Category",

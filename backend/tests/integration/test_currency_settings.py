@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import (
 from app import models  # noqa: F401 -- register all models for metadata comparison
 from app.core.config import get_settings, validate_database_url
 from app.database.base import Base
-from app.database.session import get_async_session_factory
+from app.database.session import get_async_engine, get_async_session_factory
 from app.main import create_application
 from app.models.audit_log import AuditLog
 from app.models.currency import Currency
@@ -153,12 +153,14 @@ def migrated_database() -> Iterator[None]:
         environment.setenv("COMMERCE_ENVIRONMENT", "test")
         get_settings.cache_clear()
         get_async_session_factory.cache_clear()
+        get_async_engine.cache_clear()
         config = Config(str(BACKEND_DIRECTORY / "alembic.ini"))
         command.upgrade(config, "head")
         try:
             yield
         finally:
             get_async_session_factory.cache_clear()
+            get_async_engine.cache_clear()
             command.downgrade(config, "base")
             get_settings.cache_clear()
 

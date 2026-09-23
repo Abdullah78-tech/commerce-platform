@@ -2,8 +2,9 @@ import argparse
 import asyncio
 import getpass
 
-from app.core.config import get_settings
-from app.database.session import get_async_session_factory
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.core.config import get_migration_settings
 from app.security.passwords import PasswordPolicyError
 from app.services.authentication import AuthenticationService, BootstrapNotAllowedError
 
@@ -17,11 +18,15 @@ def parse_arguments() -> argparse.Namespace:
 
 
 async def create_account(email: str, password: str) -> None:
-    settings = get_settings()
-    async with get_async_session_factory().begin() as session:
-        user_id = await AuthenticationService(session, settings).bootstrap_initial_super_admin(
-            email=email, password=password
-        )
+    settings = get_migration_settings()
+    engine = create_async_engine(settings.require_migration_database_url(), pool_pre_ping=True)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False).begin() as session:
+            user_id = await AuthenticationService(session, None).bootstrap_initial_super_admin(
+                email=email, password=password
+            )
+    finally:
+        await engine.dispose()
     print(f"Created initial platform super-admin {user_id}")
 
 

@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.responses import JSONResponse
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from app.api.v1.routes.authentication import _set_session_cookies
 from app.core.config import Settings
@@ -15,7 +15,14 @@ from app.security.passwords import (
 )
 from app.services.authentication import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME
 
-RUNTIME_URL = "postgresql+asyncpg://commerce_runtime:test-only@localhost/commerce"
+RUNTIME_URL = "postgresql+asyncpg://commerce_runtime:UnitPass9Q7z@localhost/commerce"
+AUTH_URL = "postgresql+asyncpg://commerce_auth:UnitPass9Q7z@localhost/commerce"
+PRODUCTION = {
+    "auth_database_url": AUTH_URL,
+    "trusted_hosts": ["api.example.com"],
+    "cors_origins": ["https://admin.example.com"],
+    "login_limit_hmac_key": "A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e",
+}
 
 
 def test_passwords_use_argon2id_and_verify_without_storing_plaintext() -> None:
@@ -33,20 +40,19 @@ def test_password_policy_rejects_short_passwords() -> None:
         hash_password("too-short")
 
 
-def test_login_schema_keeps_oversized_password_wrapped_as_a_secret() -> None:
+def test_login_schema_rejects_oversized_password_without_revealing_it() -> None:
     password = "x" * (MAXIMUM_PASSWORD_LENGTH + 1)
 
-    payload = AdminLoginRequest(email="admin@example.com", password=SecretStr(password))
-
-    assert payload.password.get_secret_value() == password
-    assert password not in repr(payload)
+    with pytest.raises(ValidationError) as error:
+        AdminLoginRequest(email="admin@example.com", password=SecretStr(password))
+    assert password not in str(error.value)
 
 
 def test_production_session_cookies_are_secure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setitem(Settings.model_config, "env_file", None)
-    settings = Settings(environment="production", database_url=RUNTIME_URL)
+    settings = Settings(environment="production", database_url=RUNTIME_URL, **PRODUCTION)
     response = JSONResponse({"status": "authenticated"})
     _set_session_cookies(
         response,
