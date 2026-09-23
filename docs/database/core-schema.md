@@ -2,8 +2,8 @@
 
 Phase 2B introduces the minimum relational foundation for stores, identities,
 administrative assignments, and audit history. Phase 2D adds administrator authentication,
-and Phase 3B adds the store currency foundation. Row-level security (RLS) remains future
-work.
+Phase 3B adds the store currency foundation, and Phase 3C adds catalog taxonomy and draft
+products. Row-level security (RLS) remains future work.
 
 ## Tables and ownership
 
@@ -64,6 +64,11 @@ catalog. It grants `SELECT` and `INSERT` on `store_currency_settings`,
 The global catalog retains every current ISO List One entry and explicitly separates its
 reference classification from storefront selectability.
 
+Migration `0006` grants runtime `SELECT`, `INSERT`, and `UPDATE` on categories,
+collections, products, and their historical assignment tables. It withholds `DELETE` so
+archival, soft deletion, and assignment removal retain identifiers and history. See
+`docs/database/catalog-foundation.md` for catalog constraints and service rules.
+
 ## Migration order
 
 1. `0001` creates stores and users.
@@ -74,6 +79,8 @@ reference classification from storefront selectability.
 5. `0005` creates and seeds the currency catalog, then creates store currency settings,
    enabled currencies, a default price-list foundation, and their explicit runtime
    grants.
+6. `0006` creates categories, collections, draft products, category assignments, and
+   collection assignments, followed by their indexes and explicit runtime grants.
 
 Downgrade revokes runtime grants before removing the tables. Migrations run only with
 the Phase 2A `MIGRATION_DATABASE_URL`; the runtime URL cannot own or migrate objects.

@@ -4,9 +4,14 @@ from app.models.admin_credential import AdminCredential
 from app.models.admin_login_throttle import AdminLoginThrottle
 from app.models.admin_session import AdminSession
 from app.models.audit_log import AuditLog
+from app.models.category import Category
+from app.models.collection import Collection
 from app.models.currency import Currency
 from app.models.platform_role_assignment import PlatformRoleAssignment
 from app.models.price_list import PriceList
+from app.models.product import Product
+from app.models.product_category_assignment import ProductCategoryAssignment
+from app.models.product_collection_assignment import ProductCollectionAssignment
 from app.models.store import Store
 from app.models.store_currency_settings import StoreCurrencySettings
 from app.models.store_domain import StoreDomain
@@ -19,9 +24,14 @@ __all__ = [
     "AdminLoginThrottle",
     "AdminSession",
     "AuditLog",
+    "Category",
+    "Collection",
     "Currency",
     "PlatformRoleAssignment",
     "PriceList",
+    "Product",
+    "ProductCategoryAssignment",
+    "ProductCollectionAssignment",
     "Store",
     "StoreCurrencySettings",
     "StoreDomain",

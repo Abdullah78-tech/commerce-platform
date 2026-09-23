@@ -20,6 +20,11 @@ Phase 2C adds the authorization core. See
 boundary, current-state checks, role-assignment rules, transaction semantics, and
 audit behavior. Phase 2D resolves that principal only from a valid server-side session.
 
+Phase 3C applies that boundary to catalog administration. Store-owned category,
+collection, product, and assignment operations derive ownership from the verified
+context, use store-scoped queries, and preserve lifecycle and assignment history. See
+[catalog taxonomy and product foundation](../database/catalog-foundation.md).
+
 Phase 2B keeps platform privilege separate from store membership and limits the current
 `platform_super_admin` assignment to one user at the database layer. This constraint is
 not a substitute for explicit service-layer authorization when that role is managed.

@@ -187,9 +187,14 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             "admin_login_throttles",
             "admin_sessions",
             "audit_logs",
+            "categories",
+            "collections",
             "currencies",
             "platform_role_assignments",
             "price_lists",
+            "product_category_assignments",
+            "product_collection_assignments",
+            "products",
             "store_currency_settings",
             "store_domains",
             "store_enabled_currencies",
@@ -203,6 +208,21 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             SELECT bool_and(tableowner = 'commerce_migration')
             FROM pg_tables
             WHERE schemaname = 'public'
+            """,
+        )
+        assert await scalar(
+            MIGRATION_URL,
+            """
+            SELECT bool_and(
+                has_table_privilege('commerce_runtime', table_name, 'SELECT')
+                AND has_table_privilege('commerce_runtime', table_name, 'INSERT')
+                AND has_table_privilege('commerce_runtime', table_name, 'UPDATE')
+                AND NOT has_table_privilege('commerce_runtime', table_name, 'DELETE')
+            )
+            FROM unnest(ARRAY[
+                'categories', 'collections', 'products',
+                'product_category_assignments', 'product_collection_assignments'
+            ]) AS granted(table_name)
             """,
         )
         assert not await scalar(

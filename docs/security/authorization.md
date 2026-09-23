@@ -1,8 +1,8 @@
 # Authorization core
 
 Phase 2C establishes the server-side authorization boundary for the multi-store schema.
-Phase 2D adds administrator login and sessions but does not expose store-management
-routes or implement bearer tokens or row-level security.
+Phase 2D adds administrator login and sessions. Phase 3C exposes the first protected
+catalog administration routes; bearer tokens and row-level security remain deferred.
 
 ## Trust boundary
 
@@ -68,4 +68,17 @@ Phase 3B exposes authenticated currency catalog search, store currency settings 
 and one-time initialization routes. Initialization requires `store_settings:manage`,
 derives the store and actor from `StoreAccessContext`, and records
 `store_currency.initialized` in the same transaction. No route replaces an initialized
-currency. Store-management and product administration routes remain unavailable.
+currency.
+
+Phase 3C catalog administration uses `product:read` for category, collection, and product
+reads. It uses `product:manage` for creation, field updates, category moves and ordering,
+collection ordering, assignment replacement, and archival. Store owners, store admins,
+and product managers can manage catalog records. Inventory managers and viewers retain
+read access and cannot write. Every repository query is scoped by the authorized
+`StoreAccessContext`; request schemas do not accept writable store or actor identifiers.
+Current authorization state is still reloaded for every request, so revoked memberships
+and suspended stores deny access immediately.
+
+Catalog mutations emit the identifier-only events listed in the catalog foundation
+document. A platform super-admin event uses platform authorization scope and the target
+store ID. The data mutation and its event share the request transaction.
