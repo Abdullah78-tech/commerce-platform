@@ -6,8 +6,8 @@ Development uses the pinned official `postgres:18.6-bookworm` image.
 | --- | --- | --- |
 | `commerce_bootstrap` | Official image bootstrap and operator maintenance | Cluster superuser; never used by FastAPI or Alembic |
 | `commerce_migration` | Reviewed Alembic schema changes | Database and public-schema owner; owns objects it creates; no superuser, role creation, database creation, replication, or BYPASSRLS privileges |
-| `commerce_runtime` | FastAPI queries | Login, database CONNECT, and public-schema USAGE only; no ownership, object creation, temporary tables, role membership, superuser, role/database creation, replication, or BYPASSRLS privileges |
-| `commerce_auth` | Administrator authentication | LOGIN, CONNECT, public-schema USAGE, and limited grants from migration 0008 |
+| `commerce_runtime` | Authorization and business queries | LOGIN, database CONNECT, public-schema USAGE, and migration-defined business-table grants; no authentication-table access after migration 0009 |
+| `commerce_auth` | Administrator authentication | LOGIN, CONNECT, public-schema USAGE, and the exact authentication grants established by migration 0008 and verified by migration 0009 |
 
 Future reviewed migrations must grant the runtime role only the table and sequence
 permissions their features need. There are no business tables, blanket default
@@ -16,6 +16,38 @@ access to Alembic's version table. Keeping runtime separate from table ownership
 and BYPASSRLS prepares it to be subject to future RLS policies. Role separation alone
 does not implement store isolation; Phase 2C application checks provide the current
 boundary, and future RLS policies will add database-level defense in depth.
+
+## Final application privilege boundary
+
+Migration `0009` removes the obsolete `commerce_runtime` SELECT, INSERT, and UPDATE
+grants on `admin_credentials`, `admin_sessions`, and `admin_login_throttles`.
+Runtime never receives access to `admin_login_rate_limits`. It retains the grants
+defined by earlier migrations for `users`, stores, domains, memberships, platform
+assignments, currency configuration, catalog and variant tables. Runtime also retains
+SELECT and INSERT on `audit_logs`: authorization and business services reload current
+user state and create business audit events through this connection.
+
+`commerce_auth` has the following final application-table privileges:
+
+| Table | Table privileges | UPDATE columns |
+| --- | --- | --- |
+| `users` | SELECT | None |
+| `admin_credentials` | SELECT | `password_hash`, `password_changed_at` |
+| `admin_sessions` | SELECT, INSERT | `last_seen_at`, `revoked_at` |
+| `admin_login_throttles` | SELECT, INSERT | `failure_count`, `window_started_at`, `blocked_until`, `updated_at` |
+| `admin_login_rate_limits` | SELECT, INSERT | `attempt_count`, `window_started_at`, `expires_at`, `updated_at` |
+| `audit_logs` | INSERT | None |
+
+It has no business-table access, DELETE, TRUNCATE, table-level UPDATE, schema CREATE,
+database TEMP, object ownership, or role membership. Migration `0009` verifies this
+complete replacement privilege set before changing runtime. It also verifies the
+legacy runtime grants match migration `0004`, so privilege drift fails atomically.
+
+Deployment order is: provision `commerce_auth`, apply migration `0008`, deploy and
+verify the separate authentication engine, then apply migration `0009`. Downgrading
+`0009` to `0008` restores only runtime SELECT, INSERT, and UPDATE on the three tables
+originally granted by migration `0004`; it does not grant runtime access to the shared
+rate-limit table or alter any `commerce_auth` privilege.
 
 ## Credentials and connection URLs
 

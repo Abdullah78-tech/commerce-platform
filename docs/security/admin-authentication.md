@@ -8,8 +8,8 @@ to audit events.
 
 ## Initial platform super-admin
 
-After applying migration `0008`, an operator with the migration database configuration
-creates the first account interactively from `backend/`:
+After applying the current migrations, an operator with the migration database
+configuration creates the first account interactively from `backend/`:
 
 ```powershell
 .venv/Scripts/python.exe -m scripts.create_initial_super_admin --email admin@example.com
@@ -56,5 +56,8 @@ the throttle and audit transaction commits; unexpected failures roll it back.
 
 Migration `0004` creates `admin_credentials`, `admin_sessions`, and
 `admin_login_throttles`. Migration `0008` adds shared login counters and the separate
-`commerce_auth` role grants. The old runtime authentication grants remain until
-Phase 3S-B. See [Phase 3S-A hardening](phase-3s-a.md).
+`commerce_auth` role grants. Migration `0009` verifies those grants and removes the old
+runtime authentication-table privileges. Authentication uses `AUTH_DATABASE_URL`;
+authorization and business operations use `DATABASE_URL` and reload current state after
+principal resolution. See [Phase 3S-A hardening](phase-3s-a.md) and
+[Phase 3S-B privilege contraction](phase-3s-b.md).

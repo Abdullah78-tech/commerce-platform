@@ -164,7 +164,6 @@ async def create_initial_data() -> tuple[User, Store, Store]:
                 email="second-initial-admin@example.com",
                 password=ADMIN_PASSWORD,
             )
-    await owner_engine.dispose()
     factory = get_async_session_factory()
     async with factory.begin() as session:
         store_admin = User(email=STORE_ADMIN_EMAIL, status="active")
@@ -173,12 +172,6 @@ async def create_initial_data() -> tuple[User, Store, Store]:
         session.add_all([store_admin, allowed_store, denied_store])
         await session.flush()
         session.add(
-            AdminCredential(
-                user_id=store_admin.id,
-                password_hash=hash_password(STORE_ADMIN_PASSWORD),
-            )
-        )
-        session.add(
             StoreMembership(
                 store_id=allowed_store.id,
                 user_id=store_admin.id,
@@ -186,7 +179,15 @@ async def create_initial_data() -> tuple[User, Store, Store]:
                 role="store_admin",
             )
         )
-        return store_admin, allowed_store, denied_store
+    async with owner_factory.begin() as session:
+        session.add(
+            AdminCredential(
+                user_id=store_admin.id,
+                password_hash=hash_password(STORE_ADMIN_PASSWORD),
+            )
+        )
+    await owner_engine.dispose()
+    return store_admin, allowed_store, denied_store
 
 
 async def set_user_state(user_id: UUID, *, status: str = "active", deleted: bool = False) -> None:
@@ -199,17 +200,19 @@ async def set_user_state(user_id: UUID, *, status: str = "active", deleted: bool
 
 
 async def expire_session(token: str) -> None:
-    factory = get_async_session_factory()
+    engine = create_async_engine(MIGRATION_URL)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory.begin() as session:
         admin_session = await session.scalar(
             sa.select(AdminSession).where(AdminSession.token_hash == hash_secret(token))
         )
         assert admin_session is not None
         admin_session.expires_at = admin_session.created_at + timedelta(microseconds=1)
+    await engine.dispose()
 
 
 async def session_is_revoked(token: str) -> bool:
-    factory = get_async_session_factory()
+    factory = get_auth_async_session_factory()
     async with factory() as session:
         return bool(
             await session.scalar(
@@ -257,7 +260,7 @@ async def test_authentication_sessions_csrf_and_store_authorization() -> None:
         session_token = client.cookies[SESSION_COOKIE_NAME]
         csrf_token = client.cookies[CSRF_COOKIE_NAME]
         assert session_token not in logged_in.text
-        factory = get_async_session_factory()
+        factory = get_auth_async_session_factory()
         async with factory() as session:
             stored_token_hash = await session.scalar(
                 sa.select(AdminSession.token_hash).where(
@@ -414,8 +417,19 @@ async def test_auth_role_flags_grants_and_denials() -> None:
                 "store_memberships",
                 "platform_role_assignments",
                 "categories",
+                "collections",
                 "products",
+                "product_category_assignments",
+                "product_collection_assignments",
+                "currencies",
+                "store_currency_settings",
+                "store_enabled_currencies",
+                "price_lists",
+                "selling_units",
+                "product_options",
+                "product_option_values",
                 "product_variants",
+                "product_variant_values",
             ):
                 for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
                     assert not await connection.scalar(

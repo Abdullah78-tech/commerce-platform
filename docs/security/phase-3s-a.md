@@ -1,7 +1,8 @@
 # Phase 3S-A authentication hardening
 
-This expansion adds `commerce_auth` without removing any `commerce_runtime` grants.
-The privilege contraction belongs to Phase 3S-B after auth routing is verified.
+This expansion added `commerce_auth` without removing any `commerce_runtime` grants.
+Migration `0009` subsequently completes the privilege contraction described in
+[Phase 3S-B](phase-3s-b.md).
 `commerce_auth` is a LOGIN role with no superuser, database creation, role creation,
 replication, or BYPASSRLS privilege. Migration 0008 grants SELECT on `users` and
 `admin_credentials`; UPDATE only on `admin_credentials.password_hash` and

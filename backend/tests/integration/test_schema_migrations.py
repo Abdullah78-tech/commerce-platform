@@ -24,6 +24,7 @@ from app.database.base import Base
 BACKEND_DIRECTORY = Path(__file__).resolve().parents[2]
 MIGRATION_URL: str = os.getenv("PHASE2B_MIGRATION_DATABASE_URL") or ""
 RUNTIME_URL: str = os.getenv("PHASE2B_RUNTIME_DATABASE_URL") or ""
+OPERATOR_URL: str = os.getenv("PHASE3SB_OPERATOR_DATABASE_URL") or ""
 
 requires_database = pytest.mark.skipif(
     not MIGRATION_URL and not RUNTIME_URL,
@@ -91,8 +92,21 @@ async def disposable_database_preflight() -> None:
         or (migration.host, migration.port or 5432) != (runtime.host, runtime.port or 5432)
     ):
         raise RuntimeError("Both URLs must target the same expected disposable database")
+    if OPERATOR_URL:
+        operator = make_url(OPERATOR_URL)
+        if (
+            operator.drivername != "postgresql+asyncpg"
+            or operator.username != "commerce_bootstrap"
+            or not operator.password
+            or operator.database != expected
+            or (operator.host, operator.port or 5432) != (runtime.host, runtime.port or 5432)
+        ):
+            raise RuntimeError("Operator URL must target the expected disposable database")
     identities: list[tuple[Any, ...]] = []
-    for url in (MIGRATION_URL, RUNTIME_URL):
+    urls = (
+        (MIGRATION_URL, RUNTIME_URL, OPERATOR_URL) if OPERATOR_URL else (MIGRATION_URL, RUNTIME_URL)
+    )
+    for url in urls:
         engine = create_async_engine(url)
         try:
             async with engine.connect() as connection, connection.begin():
@@ -126,7 +140,7 @@ async def disposable_database_preflight() -> None:
                     raise RuntimeError("Refusing existing database objects or Alembic revision")
         finally:
             await engine.dispose()
-    if identities[0] != identities[1]:
+    if any(identity != identities[0] for identity in identities[1:]):
         raise RuntimeError("Connected database identities differ")
 
 
@@ -219,10 +233,16 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
         assert not await scalar(
             MIGRATION_URL,
             """
-            SELECT has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'SELECT')
-                OR has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'INSERT')
-                OR has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'UPDATE')
-                OR has_table_privilege('commerce_runtime', 'admin_login_rate_limits', 'DELETE')
+            SELECT bool_or(has_table_privilege(
+                'commerce_runtime', table_name, privilege_type
+            ))
+            FROM unnest(ARRAY[
+                'admin_credentials', 'admin_sessions',
+                'admin_login_throttles', 'admin_login_rate_limits'
+            ]) AS authentication_tables(table_name)
+            CROSS JOIN unnest(ARRAY[
+                'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'
+            ]) AS privileges(privilege_type)
             """,
         )
         assert await scalar(
@@ -549,20 +569,20 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
                AND NOT has_table_privilege('commerce_runtime', 'stores', 'DELETE')
             """,
         )
-        assert await scalar(
-            MIGRATION_URL,
-            """
-            SELECT bool_and(
-                has_table_privilege('commerce_runtime', table_name, 'SELECT')
-                AND has_table_privilege('commerce_runtime', table_name, 'INSERT')
-                AND has_table_privilege('commerce_runtime', table_name, 'UPDATE')
-                AND NOT has_table_privilege('commerce_runtime', table_name, 'DELETE')
-            )
-            FROM unnest(ARRAY[
-                'admin_credentials', 'admin_sessions', 'admin_login_throttles'
-            ]) AS granted(table_name)
-            """,
-        )
+        for table, update_column in {
+            "admin_credentials": "user_id",
+            "admin_sessions": "id",
+            "admin_login_throttles": "identifier_hash",
+            "admin_login_rate_limits": "scope",
+        }.items():
+            for statement in (
+                f'SELECT * FROM "{table}" LIMIT 1',
+                f'INSERT INTO "{table}" DEFAULT VALUES',
+                f'UPDATE "{table}" SET "{update_column}" = "{update_column}"',
+                f'DELETE FROM "{table}"',
+                f'TRUNCATE TABLE "{table}"',
+            ):
+                await expect_database_error(RUNTIME_URL, statement)
         assert await scalar(
             MIGRATION_URL,
             """
@@ -588,6 +608,114 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
         )
 
     asyncio.run(verify())
+
+
+async def runtime_has_legacy_authentication_privileges() -> bool:
+    return bool(
+        await scalar(
+            MIGRATION_URL,
+            """
+            SELECT bool_and(
+                has_table_privilege('commerce_runtime', table_name, 'SELECT')
+                AND has_table_privilege('commerce_runtime', table_name, 'INSERT')
+                AND has_table_privilege('commerce_runtime', table_name, 'UPDATE')
+                AND NOT has_table_privilege('commerce_runtime', table_name, 'DELETE')
+                AND NOT has_table_privilege('commerce_runtime', table_name, 'TRUNCATE')
+            ) AND NOT has_table_privilege(
+                'commerce_runtime', 'admin_login_rate_limits', 'SELECT'
+            )
+            FROM unnest(ARRAY[
+                'admin_credentials', 'admin_sessions', 'admin_login_throttles'
+            ]) AS authentication_tables(table_name)
+            """,
+        )
+    )
+
+
+async def runtime_authentication_privileges_are_contracted() -> bool:
+    return not bool(
+        await scalar(
+            MIGRATION_URL,
+            """
+            SELECT bool_or(has_table_privilege(
+                'commerce_runtime', table_name, privilege_type
+            ))
+            FROM unnest(ARRAY[
+                'admin_credentials', 'admin_sessions',
+                'admin_login_throttles', 'admin_login_rate_limits'
+            ]) AS authentication_tables(table_name)
+            CROSS JOIN unnest(ARRAY[
+                'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'
+            ]) AS privileges(privilege_type)
+            """,
+        )
+    )
+
+
+@requires_database
+def test_runtime_authentication_privilege_contraction_round_trip(
+    migrated_database: None,
+) -> None:
+    config = alembic_config()
+    command.downgrade(config, "0008")
+    try:
+        assert asyncio.run(runtime_has_legacy_authentication_privileges())
+    finally:
+        command.upgrade(config, "head")
+    assert asyncio.run(runtime_authentication_privileges_are_contracted())
+
+
+@requires_database
+def test_0009_rejects_incorrect_auth_privileges_atomically(
+    migrated_database: None,
+) -> None:
+    config = alembic_config()
+    command.downgrade(config, "0008")
+    try:
+        asyncio.run(
+            execute(
+                MIGRATION_URL,
+                "REVOKE UPDATE (password_hash) ON admin_credentials FROM commerce_auth",
+            )
+        )
+        with pytest.raises(DBAPIError, match="commerce_auth column privileges"):
+            command.upgrade(config, "head")
+        revision = asyncio.run(scalar(MIGRATION_URL, "SELECT version_num FROM alembic_version"))
+        assert revision == "0008"
+        assert asyncio.run(runtime_has_legacy_authentication_privileges())
+    finally:
+        asyncio.run(
+            execute(
+                MIGRATION_URL,
+                "GRANT UPDATE (password_hash) ON admin_credentials TO commerce_auth",
+            )
+        )
+        command.upgrade(config, "head")
+    assert asyncio.run(runtime_authentication_privileges_are_contracted())
+
+
+@requires_database
+@pytest.mark.skipif(not OPERATOR_URL, reason="requires disposable commerce_bootstrap URL")
+def test_0009_rejects_missing_auth_role_atomically(migrated_database: None) -> None:
+    config = alembic_config()
+    temporary_role = "commerce_auth_phase3sb_missing"
+    command.downgrade(config, "0008")
+    renamed = False
+    try:
+        asyncio.run(execute(OPERATOR_URL, f"ALTER ROLE commerce_auth RENAME TO {temporary_role}"))
+        renamed = True
+        with pytest.raises(DBAPIError, match="commerce_auth role is missing"):
+            command.upgrade(config, "head")
+        revision = asyncio.run(scalar(MIGRATION_URL, "SELECT version_num FROM alembic_version"))
+        assert revision == "0008"
+        assert asyncio.run(runtime_has_legacy_authentication_privileges())
+    finally:
+        if renamed:
+            asyncio.run(
+                execute(OPERATOR_URL, f"ALTER ROLE {temporary_role} RENAME TO commerce_auth")
+            )
+        command.upgrade(config, "head")
+    assert asyncio.run(runtime_authentication_privileges_are_contracted())
 
 
 @requires_database
