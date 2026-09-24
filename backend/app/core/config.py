@@ -1,6 +1,7 @@
 import ipaddress
 from functools import lru_cache
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
@@ -32,6 +33,10 @@ class Settings(BaseSettings):
     admin_secure_cookies: bool | None = None
     request_body_max_bytes: int = Field(default=1_048_576, ge=8192, le=10_485_760)
     auth_body_max_bytes: int = Field(default=8192, ge=1024, le=1_048_576)
+    media_upload_max_bytes: int = Field(default=5_242_880, ge=1024, le=5_242_880)
+    media_processing_timeout_seconds: int = Field(default=10, ge=1, le=30)
+    media_local_root: Path | None = None
+    media_allow_local_in_production: bool = False
     login_client_five_minute_max: int = Field(default=20, ge=1)
     login_client_hour_max: int = Field(default=100, ge=1)
     login_global_minute_max: int = Field(default=600, ge=1)
@@ -89,6 +94,18 @@ class Settings(BaseSettings):
                     or parsed.hostname in {"localhost", "127.0.0.1"}
                 ):
                     raise ValueError("Production CORS origins must be explicit HTTPS origins")
+            if not self.media_allow_local_in_production or self.media_local_root is None:
+                raise ValueError(
+                    "Production media storage requires explicit protected local storage"
+                )
+            root = self.media_local_root
+            if (
+                not root.is_absolute()
+                or root.is_relative_to(BACKEND_DIRECTORY.parent)
+                or root.is_relative_to(Path(gettempdir()))
+                or root != root.resolve()
+            ):
+                raise ValueError("Production media storage root is unsafe")
         for host in self.trusted_hosts:
             if not host or "/" in host or ":" in host or "*" in host:
                 raise ValueError("Trusted hosts must be explicit hostnames")

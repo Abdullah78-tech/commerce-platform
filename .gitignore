@@ -40,6 +40,7 @@ htmlcov/
 *.sqlite3
 postgres-data/
 valkey-data/
+.local-media/
 
 # Tooling and operating-system files
 .idea/

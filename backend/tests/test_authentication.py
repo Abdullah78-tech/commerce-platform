@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -22,6 +23,8 @@ PRODUCTION = {
     "trusted_hosts": ["api.example.com"],
     "cors_origins": ["https://admin.example.com"],
     "login_limit_hmac_key": "A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e",
+    "media_local_root": Path(Path(__file__).resolve().anchor) / "commerce-media-test",
+    "media_allow_local_in_production": True,
 }
 
 

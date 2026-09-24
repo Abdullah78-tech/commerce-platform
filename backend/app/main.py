@@ -41,6 +41,7 @@ def create_application() -> FastAPI:
         BodyLimitMiddleware,
         maximum=settings.request_body_max_bytes,
         auth_maximum=settings.auth_body_max_bytes,
+        media_maximum=settings.media_upload_max_bytes,
         api_prefix=settings.api_v1_prefix,
     )
     application.add_middleware(
@@ -52,7 +53,7 @@ def create_application() -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"],
-        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
+        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Media-Filename"],
     )
     application.include_router(api_router, prefix=settings.api_v1_prefix)
     return application

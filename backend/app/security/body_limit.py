@@ -7,10 +7,19 @@ class BodyTooLarge(Exception):
 
 
 class BodyLimitMiddleware:
-    def __init__(self, app: ASGIApp, *, maximum: int, auth_maximum: int, api_prefix: str) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        maximum: int,
+        auth_maximum: int,
+        api_prefix: str,
+        media_maximum: int = 5_242_880,
+    ) -> None:
         self.app = app
         self.maximum = maximum
         self.auth_maximum = auth_maximum
+        self.media_maximum = media_maximum
         self.api_prefix = api_prefix.rstrip("/")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -18,9 +27,15 @@ class BodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        maximum = (
-            self.auth_maximum if path.startswith(f"{self.api_prefix}/admin/auth/") else self.maximum
-        )
+        maximum = self.maximum
+        if path.startswith(f"{self.api_prefix}/admin/auth/"):
+            maximum = self.auth_maximum
+        elif (
+            scope.get("method") == "POST"
+            and path.startswith(f"{self.api_prefix}/admin/stores/")
+            and path.endswith("/media")
+        ):
+            maximum = self.media_maximum
         lengths = [
             value for name, value in scope.get("headers", []) if name.lower() == b"content-length"
         ]

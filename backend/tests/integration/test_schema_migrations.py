@@ -208,12 +208,14 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             "category_attribute_assignments",
             "collections",
             "currencies",
+            "media_assets",
             "platform_role_assignments",
             "price_lists",
             "product_attribute_values",
             "product_category_assignments",
             "product_collection_assignments",
             "product_descriptions",
+            "product_media_assignments",
             "product_option_values",
             "product_options",
             "product_variant_prices",
@@ -227,6 +229,7 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             "store_memberships",
             "stores",
             "users",
+            "variant_media_assignments",
         ]
         assert await scalar(
             MIGRATION_URL,

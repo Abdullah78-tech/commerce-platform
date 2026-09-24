@@ -1,13 +1,16 @@
+import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.product import Product
 from app.models.product_variant import ProductVariant
 from app.repositories.attributes import AttributeRepository
 from app.repositories.catalog import CatalogRepository
+from app.repositories.media import MediaRepository
 from app.repositories.pricing import PricingRepository
 from app.repositories.variants import VariantRepository
 from app.schemas.pricing import (
@@ -23,11 +26,16 @@ from app.services.catalog_errors import (
     CatalogNotFoundError,
     CatalogValidationError,
 )
+from app.services.media_storage import LocalMediaStorage, MediaStorageError
 from app.services.variant_rules import combination_key, validate_quantities
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _primary_media_available(key: str, size: int, checksum: str) -> bool:
+    return LocalMediaStorage(get_settings()).available(key, size, checksum)
 
 
 class ReadinessBlockedError(Exception):
@@ -48,6 +56,7 @@ class ReadinessService:
         self._pricing = PricingRepository(session)
         self._audit = AuditService(session)
         self._attributes = AttributeRepository(session)
+        self._media = MediaRepository(session)
 
     async def _flush(self) -> None:
         try:
@@ -368,6 +377,41 @@ class ReadinessService:
                 "Archived products cannot be activated.",
                 product_id=product_id,
             )
+        primary = await self._media.primary_asset(context.store_id, product_id)
+        if primary is None:
+            self._add(
+                blockers,
+                ReadinessBlockerCode.PRODUCT_MEDIA_MISSING,
+                "Add a ready primary product image before activation.",
+                product_id=product_id,
+            )
+        else:
+            _assignment, asset = primary
+            available = False
+            if (
+                asset is not None
+                and asset.store_id == context.store_id
+                and asset.status == "ready"
+                and asset.byte_size is not None
+                and asset.checksum_sha256 is not None
+                and asset.storage_provider == "local"
+            ):
+                try:
+                    available = await asyncio.to_thread(
+                        _primary_media_available,
+                        asset.storage_key,
+                        asset.byte_size,
+                        asset.checksum_sha256,
+                    )
+                except MediaStorageError:
+                    pass
+            if not available:
+                self._add(
+                    blockers,
+                    ReadinessBlockerCode.PRODUCT_MEDIA_UNAVAILABLE,
+                    "Replace the unavailable primary product image before activation.",
+                    product_id=product_id,
+                )
         assignments = await self._attributes.product_assignments(context.store_id, product_id)
         required_ids = {
             assignment.attribute_definition_id

@@ -1,6 +1,7 @@
 """Phase 3E checks for a newly provisioned, disposable PostgreSQL 18 database."""
 
 import asyncio
+import io
 import os
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from PIL import Image
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -43,6 +45,7 @@ from app.schemas.attributes import (
     TemplateAssignmentInput,
 )
 from app.schemas.catalog import AssignmentInput, ProductCreateRequest
+from app.schemas.media import GalleryItemInput, ReplaceProductGalleryRequest
 from app.schemas.pricing import ReadinessBlockerCode, VariantPriceCreateRequest
 from app.schemas.variants import VariantCreateRequest
 from app.security.context import StoreAccessContext
@@ -55,6 +58,7 @@ from app.services.catalog_errors import (
     CatalogValidationError,
 )
 from app.services.currency_settings import CurrencySettingsService
+from app.services.media import MediaService
 from app.services.pricing import PricingService
 from app.services.readiness import ReadinessBlockedError, ReadinessService
 from app.services.variants import VariantService
@@ -143,7 +147,8 @@ async def _legacy_table_state() -> list[tuple[str, str, str | None]]:
                   AND c.relname NOT IN (
                       'attribute_definitions', 'attribute_choices',
                       'category_attribute_assignments', 'product_attribute_values',
-                      'product_descriptions'
+                      'product_descriptions', 'media_assets',
+                      'product_media_assignments', 'variant_media_assignments'
                   )
                 ORDER BY c.relname
             """)
@@ -480,6 +485,21 @@ async def test_archived_selected_choice_blocks_activation_and_identical_replacem
         variant_id=variant.id,
         expected_product_version=product.version,
         expected_variant_version=variant.version,
+    )
+    image = io.BytesIO()
+    Image.new("RGB", (2, 2), "red").save(image, format="PNG")
+    media = MediaService(session)
+    asset = await media.upload(
+        context, filename="choice.png", content_type="image/png", content=image.getvalue()
+    )
+    await media.replace_product_gallery(
+        context,
+        product.id,
+        ReplaceProductGalleryRequest(
+            expected_version=product.version,
+            primary_asset_id=asset.id,
+            items=[GalleryItemInput(asset_id=asset.id, alt_text="Choice product")],
+        ),
     )
     assert (await readiness_service.product_readiness(context=context, product_id=product.id)).ready
     await attributes.change_choice(context, definition.id, first.id, None, first.version)

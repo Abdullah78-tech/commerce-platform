@@ -66,7 +66,8 @@ with a stable code, short administrator message, and affected identifiers. Codes
   `DEFAULT_PRICE_NOT_POSITIVE`;
 - `SELLING_UNIT_INVALID`, `NO_VARIANTS`, `NO_ELIGIBLE_VARIANT`,
   `NO_ACTIVE_SELLABLE_VARIANT`, `REQUIRED_ATTRIBUTES_MISSING`,
-  `ATTRIBUTE_VALUE_UNAVAILABLE`, and `STALE_VERSION`.
+  `ATTRIBUTE_VALUE_UNAVAILABLE`, `PRODUCT_MEDIA_MISSING`,
+  `PRODUCT_MEDIA_UNAVAILABLE`, and `STALE_VERSION`.
 
 A variant must have a SKU, valid selling-unit quantities, one active value for every
 active option, a non-conflicting combination, initialized store currency, an active
@@ -79,6 +80,10 @@ therefore activated before the product. It also requires values for every resolv
 attribute. `ATTRIBUTE_VALUE_UNAVAILABLE` identifies a saved value for a currently resolved
 attribute whose definition or selected choice is no longer active, including one archived
 selection of a multiple-choice value. Such a value blocks product activation.
+Product activation also requires a ready primary image. `PRODUCT_MEDIA_MISSING` means
+there is no current primary assignment; `PRODUCT_MEDIA_UNAVAILABLE` means its asset or
+stored file is unavailable. The Phase 3F media lifecycle is documented in
+[Product and variant media](product-and-variant-media.md).
 
 ## Controlled activation and concurrency
 

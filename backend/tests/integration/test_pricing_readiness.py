@@ -1,4 +1,5 @@
 import asyncio
+import io
 import os
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from PIL import Image
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -33,6 +35,7 @@ from app.models.store import Store
 from app.models.user import User
 from app.repositories.catalog import CatalogRepository
 from app.schemas.catalog import ProductCreateRequest
+from app.schemas.media import GalleryItemInput, ReplaceProductGalleryRequest
 from app.schemas.pricing import (
     ReadinessBlockerCode,
     VariantPriceBulkEntry,
@@ -56,6 +59,7 @@ from app.services.catalog_errors import (
     CatalogValidationError,
 )
 from app.services.currency_settings import CurrencySettingsService
+from app.services.media import MediaService
 from app.services.pricing import PricingService
 from app.services.readiness import (
     ReadinessBlockedError,
@@ -312,6 +316,26 @@ async def initialize_currency(
     )
     await session.flush()
     return configuration.default_price_list
+
+
+async def attach_primary_image(
+    session: AsyncSession, context: StoreAccessContext, product: Product
+) -> None:
+    output = io.BytesIO()
+    Image.new("RGB", (2, 2), "blue").save(output, format="PNG")
+    media = MediaService(session)
+    asset = await media.upload(
+        context, filename="primary.png", content_type="image/png", content=output.getvalue()
+    )
+    await media.replace_product_gallery(
+        context,
+        product.id,
+        ReplaceProductGalleryRequest(
+            expected_version=product.version,
+            primary_asset_id=asset.id,
+            items=[GalleryItemInput(asset_id=asset.id, alt_text="Product image")],
+        ),
+    )
 
 
 async def test_schema_grants_ownership_and_currency_minor_units(
@@ -807,6 +831,7 @@ async def test_readiness_activation_no_ops_and_platform_audits(session: AsyncSes
     )
     assert variant.status == "active"
     assert product_version == product.version
+    await attach_primary_image(session, platform_context, product)
     product_ready = await readiness_service.product_readiness(
         context=platform_context, product_id=product.id
     )
@@ -892,6 +917,7 @@ async def test_active_product_rejects_variant_topology_mutations(
         expected_product_version=product.version,
         expected_variant_version=variant.version,
     )
+    await attach_primary_image(session, context, product)
     product = await readiness.activate_product(
         context=context,
         product_id=product.id,

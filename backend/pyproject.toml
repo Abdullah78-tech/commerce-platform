@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi>=25.1",
     "asyncpg>=0.30",
     "fastapi>=0.115",
+    "pillow>=11.3,<13",
     "pydantic-settings>=2.7",
     "sqlalchemy[asyncio]>=2.0",
     "uvicorn[standard]>=0.34",
