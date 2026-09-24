@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.product import Product
 from app.models.product_variant import ProductVariant
+from app.repositories.attributes import AttributeRepository
 from app.repositories.catalog import CatalogRepository
 from app.repositories.pricing import PricingRepository
 from app.repositories.variants import VariantRepository
@@ -46,6 +47,7 @@ class ReadinessService:
         self._variants = VariantRepository(session)
         self._pricing = PricingRepository(session)
         self._audit = AuditService(session)
+        self._attributes = AttributeRepository(session)
 
     async def _flush(self) -> None:
         try:
@@ -366,6 +368,54 @@ class ReadinessService:
                 "Archived products cannot be activated.",
                 product_id=product_id,
             )
+        assignments = await self._attributes.product_assignments(context.store_id, product_id)
+        required_ids = {
+            assignment.attribute_definition_id
+            for _, assignment in assignments
+            if assignment.required
+        }
+        applicable_ids = {assignment.attribute_definition_id for _, assignment in assignments}
+        if applicable_ids:
+            current_values = [
+                value
+                for value in await self._attributes.values(context.store_id, product_id)
+                if value.attribute_definition_id in applicable_ids
+            ]
+            present_ids = {value.attribute_definition_id for value in current_values}
+            if required_ids - present_ids:
+                self._add(
+                    blockers,
+                    ReadinessBlockerCode.REQUIRED_ATTRIBUTES_MISSING,
+                    "Set required category attributes before activation.",
+                    product_id=product_id,
+                )
+            if current_values:
+                definitions = await self._attributes.definitions_by_ids(
+                    context.store_id, present_ids
+                )
+                choices = await self._attributes.choices_for_store(
+                    context.store_id,
+                    {value.choice_id for value in current_values if value.choice_id is not None},
+                )
+                if any(
+                    (definition := definitions.get(value.attribute_definition_id)) is None
+                    or definition.status != "active"
+                    or (
+                        value.choice_id is not None
+                        and (
+                            (choice := choices.get(value.choice_id)) is None
+                            or choice.attribute_definition_id != value.attribute_definition_id
+                            or choice.status != "active"
+                        )
+                    )
+                    for value in current_values
+                ):
+                    self._add(
+                        blockers,
+                        ReadinessBlockerCode.ATTRIBUTE_VALUE_UNAVAILABLE,
+                        "Replace unavailable attribute values before activation.",
+                        product_id=product_id,
+                    )
         currency_blockers, _ = await self._currency_blockers(
             context=context, product_id=product_id, variant_id=None
         )

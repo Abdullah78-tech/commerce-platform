@@ -4,6 +4,13 @@ from app.models.admin_credential import AdminCredential
 from app.models.admin_login_rate_limit import AdminLoginRateLimit
 from app.models.admin_login_throttle import AdminLoginThrottle
 from app.models.admin_session import AdminSession
+from app.models.attributes import (
+    AttributeChoice,
+    AttributeDefinition,
+    CategoryAttributeAssignment,
+    ProductAttributeValue,
+    ProductDescription,
+)
 from app.models.audit_log import AuditLog
 from app.models.category import Category
 from app.models.collection import Collection
@@ -32,6 +39,11 @@ __all__ = [
     "AdminLoginRateLimit",
     "AdminSession",
     "AuditLog",
+    "AttributeChoice",
+    "AttributeDefinition",
+    "CategoryAttributeAssignment",
+    "ProductAttributeValue",
+    "ProductDescription",
     "Category",
     "Collection",
     "Currency",

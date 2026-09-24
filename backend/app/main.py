@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
@@ -26,6 +28,15 @@ def create_application() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error_handler(_, error: RequestValidationError) -> JSONResponse:
+        details = [
+            {key: value for key, value in item.items() if key in {"type", "loc", "msg"}}
+            for item in error.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": details})
+
     application.add_middleware(
         BodyLimitMiddleware,
         maximum=settings.request_body_max_bytes,

@@ -4,11 +4,13 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.attributes import ProductDescription
 from app.models.category import Category
 from app.models.collection import Collection
 from app.models.product import Product
 from app.models.product_category_assignment import ProductCategoryAssignment
 from app.models.product_collection_assignment import ProductCollectionAssignment
+from app.repositories.attributes import AttributeRepository
 from app.repositories.catalog import CatalogRepository
 from app.repositories.variants import VariantRepository
 from app.schemas.catalog import (
@@ -30,6 +32,7 @@ from app.services.catalog_errors import (
     CatalogValidationError,
     ProductActivationUnavailableError,
 )
+from app.services.description_document import legacy_document
 
 
 def _now() -> datetime:
@@ -42,6 +45,7 @@ class CatalogService:
         self._repository = CatalogRepository(session)
         self._variants = VariantRepository(session)
         self._audit = AuditService(session)
+        self._attributes = AttributeRepository(session)
 
     async def _lock_store(self, context: StoreAccessContext) -> None:
         if not await self._repository.lock_active_store(context=context):
@@ -382,6 +386,18 @@ class CatalogService:
         )
         self._repository.add(product)
         await self._flush()
+        if payload.description is not None:
+            document, plain = legacy_document(payload.description)
+            self._session.add(
+                ProductDescription(
+                    store_id=context.store_id,
+                    product_id=product.id,
+                    document=document,
+                    schema_version=1,
+                    plain_text=plain,
+                )
+            )
+            await self._flush()
         self._audit.record_store_event(
             context=context,
             action="product.created",
@@ -412,8 +428,30 @@ class CatalogService:
             )
         if product.status == "active" and payload.status == "draft":
             raise CatalogValidationError("Active products cannot be returned to draft status")
+        document_pair = (
+            legacy_document(payload.description)
+            if "description" in payload.model_fields_set
+            else None
+        )
         for field in payload.model_fields_set - {"expected_version"}:
             setattr(product, field, getattr(payload, field))
+        if document_pair is not None:
+            document, plain = document_pair
+            rich = await self._attributes.description(context.store_id, product_id)
+            if rich is None:
+                self._session.add(
+                    ProductDescription(
+                        store_id=context.store_id,
+                        product_id=product_id,
+                        document=document,
+                        schema_version=1,
+                        plain_text=plain,
+                    )
+                )
+            else:
+                rich.document = document
+                rich.plain_text = plain
+                rich.updated_at = _now()
         product.version += 1
         product.updated_at = _now()
         await self._flush()
@@ -475,6 +513,19 @@ class CatalogService:
         )
         if set(available) != set(requested):
             raise CatalogValidationError("One or more categories are unavailable")
+        if product.status == "active":
+            required_ids = {
+                assignment.attribute_definition_id
+                for category_id in requested
+                for assignment in await self._attributes.assignments(context.store_id, category_id)
+                if assignment.required
+            }
+            present_ids = {
+                value.attribute_definition_id
+                for value in await self._attributes.values(context.store_id, product_id)
+            }
+            if required_ids - present_ids:
+                raise CatalogValidationError("Required category attributes are missing")
         current = await self._repository.current_category_assignments(
             context=context, product_id=product_id
         )
