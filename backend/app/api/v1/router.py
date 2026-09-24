@@ -5,6 +5,7 @@ from app.api.v1.routes.authentication import router as authentication_router
 from app.api.v1.routes.catalog import router as catalog_router
 from app.api.v1.routes.currency_settings import router as currency_settings_router
 from app.api.v1.routes.health import router as health_router
+from app.api.v1.routes.inventory import router as inventory_router
 from app.api.v1.routes.media import router as media_router
 from app.api.v1.routes.pricing import router as pricing_router
 from app.api.v1.routes.variants import router as variants_router
@@ -13,6 +14,7 @@ api_router = APIRouter()
 api_router.include_router(health_router)
 api_router.include_router(authentication_router)
 api_router.include_router(attributes_router)
+api_router.include_router(inventory_router)
 api_router.include_router(media_router)
 api_router.include_router(currency_settings_router)
 api_router.include_router(catalog_router)

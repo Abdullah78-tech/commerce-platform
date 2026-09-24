@@ -15,6 +15,12 @@ from app.models.audit_log import AuditLog
 from app.models.category import Category
 from app.models.collection import Collection
 from app.models.currency import Currency
+from app.models.inventory import (
+    InventoryLevel,
+    InventoryLocation,
+    InventoryMovement,
+    InventoryOperation,
+)
 from app.models.media import MediaAsset, ProductMediaAssignment, VariantMediaAssignment
 from app.models.platform_role_assignment import PlatformRoleAssignment
 from app.models.price_list import PriceList
@@ -48,6 +54,10 @@ __all__ = [
     "Category",
     "Collection",
     "Currency",
+    "InventoryLevel",
+    "InventoryLocation",
+    "InventoryMovement",
+    "InventoryOperation",
     "MediaAsset",
     "ProductMediaAssignment",
     "VariantMediaAssignment",

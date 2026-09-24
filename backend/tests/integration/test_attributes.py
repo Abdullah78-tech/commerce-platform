@@ -150,6 +150,7 @@ async def _legacy_table_state() -> list[tuple[str, str, str | None]]:
                       'product_descriptions', 'media_assets',
                       'product_media_assignments', 'variant_media_assignments'
                   )
+                  AND c.relname NOT LIKE 'inventory_%'
                 ORDER BY c.relname
             """)
             )
