@@ -28,6 +28,8 @@ class Permission(StrEnum):
     INVENTORY_MANAGE = "inventory:manage"
     STORE_SETTINGS_READ = "store_settings:read"
     STORE_SETTINGS_MANAGE = "store_settings:manage"
+    PROMOTIONS_READ = "promotions:read"
+    PROMOTIONS_MANAGE = "promotions:manage"
 
 
 VIEW_PERMISSIONS: Final = frozenset(
@@ -38,6 +40,7 @@ VIEW_PERMISSIONS: Final = frozenset(
         Permission.ORDER_READ,
         Permission.INVENTORY_READ,
         Permission.STORE_SETTINGS_READ,
+        Permission.PROMOTIONS_READ,
     }
 )
 
@@ -53,8 +56,10 @@ _ROLE_PERMISSIONS = {
         Permission.ORDER_MANAGE,
         Permission.INVENTORY_MANAGE,
         Permission.STORE_SETTINGS_MANAGE,
+        Permission.PROMOTIONS_MANAGE,
     },
-    StoreRole.PRODUCT_MANAGER: VIEW_PERMISSIONS | {Permission.PRODUCT_MANAGE},
+    StoreRole.PRODUCT_MANAGER: VIEW_PERMISSIONS
+    | {Permission.PRODUCT_MANAGE, Permission.PROMOTIONS_MANAGE},
     StoreRole.ORDER_MANAGER: VIEW_PERMISSIONS | {Permission.ORDER_MANAGE},
     StoreRole.INVENTORY_MANAGER: VIEW_PERMISSIONS | {Permission.INVENTORY_MANAGE},
     StoreRole.VIEWER: VIEW_PERMISSIONS,

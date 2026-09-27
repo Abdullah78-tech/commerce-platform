@@ -31,6 +31,7 @@ def test_permission_matrix_is_explicit_and_least_privilege() -> None:
         Permission.ORDER_READ,
         Permission.INVENTORY_READ,
         Permission.STORE_SETTINGS_READ,
+        Permission.PROMOTIONS_READ,
     }
 
 

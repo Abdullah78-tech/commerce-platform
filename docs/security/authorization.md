@@ -30,13 +30,13 @@ This application boundary remains necessary after RLS is introduced.
 
 The source-of-truth permission matrix is `app.security.permissions.ROLE_PERMISSIONS`.
 Every role receives the common read permissions for the store, domains, products,
-orders, inventory, and store settings.
+orders, inventory, promotions, and store settings.
 
 | Role | Additional permissions |
 | --- | --- |
 | `store_owner` | Every store permission, including ownership transfer |
-| `store_admin` | Store/domain/settings administration, membership management, and product/order/inventory management |
-| `product_manager` | Product management |
+| `store_admin` | Store/domain/settings administration, membership management, and product/order/inventory/promotion management |
+| `product_manager` | Product and promotion management |
 | `order_manager` | Order management |
 | `inventory_manager` | Inventory management |
 | `viewer` | None beyond common read permissions |
@@ -100,3 +100,10 @@ readiness state after taking store, product, and child locks. Price and activati
 events contain identifiers only, and platform super-admin actions retain platform audit
 scope. `commerce_auth` has no pricing or catalog access. See
 [Variant pricing and catalog readiness](../database/variant-pricing-readiness.md).
+
+Phase 3H-A introduces `promotions:read` for every store role and
+`promotions:manage` for store owners, store admins, and product managers. Promotion
+requests derive store and actor identity only from `StoreAccessContext`; preview requests
+cannot supply price or currency. Identifier-only mutation audits share the request
+transaction. Persistent coupon redemption and usage counting remain deferred until orders
+exist. See [Promotions and deterministic offer evaluation](../database/promotions-and-offer-evaluation.md).

@@ -32,6 +32,7 @@ from app.models.product_option_value import ProductOptionValue
 from app.models.product_variant import ProductVariant
 from app.models.product_variant_price import ProductVariantPrice
 from app.models.product_variant_value import ProductVariantValue
+from app.models.promotion import Promotion, PromotionScopeAssignment
 from app.models.selling_unit import SellingUnit
 from app.models.store import Store
 from app.models.store_currency_settings import StoreCurrencySettings
@@ -63,6 +64,8 @@ __all__ = [
     "VariantMediaAssignment",
     "PlatformRoleAssignment",
     "PriceList",
+    "Promotion",
+    "PromotionScopeAssignment",
     "Product",
     "ProductCategoryAssignment",
     "ProductCollectionAssignment",

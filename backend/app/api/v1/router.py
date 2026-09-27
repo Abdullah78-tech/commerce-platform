@@ -8,6 +8,7 @@ from app.api.v1.routes.health import router as health_router
 from app.api.v1.routes.inventory import router as inventory_router
 from app.api.v1.routes.media import router as media_router
 from app.api.v1.routes.pricing import router as pricing_router
+from app.api.v1.routes.promotions import router as promotions_router
 from app.api.v1.routes.variants import router as variants_router
 
 api_router = APIRouter()
@@ -20,3 +21,4 @@ api_router.include_router(currency_settings_router)
 api_router.include_router(catalog_router)
 api_router.include_router(variants_router)
 api_router.include_router(pricing_router)
+api_router.include_router(promotions_router)

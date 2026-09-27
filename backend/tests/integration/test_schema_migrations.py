@@ -226,6 +226,8 @@ def test_schema_lifecycle_constraints_ownership_and_runtime_access(
             "product_variant_values",
             "product_variants",
             "products",
+            "promotion_scope_assignments",
+            "promotions",
             "selling_units",
             "store_currency_settings",
             "store_domains",
@@ -770,6 +772,286 @@ def test_runtime_authentication_privilege_contraction_round_trip(
     finally:
         command.upgrade(config, "head")
     assert asyncio.run(runtime_authentication_privileges_are_contracted())
+
+
+@requires_database
+def test_promotion_constraints_history_and_narrow_grants(migrated_database: None) -> None:
+    async def verify() -> None:
+        store_id = await scalar(
+            RUNTIME_URL,
+            "INSERT INTO stores (name, slug) "
+            "VALUES ('Promotion One', 'promotion-one') RETURNING id",
+        )
+        other_store_id = await scalar(
+            RUNTIME_URL,
+            "INSERT INTO stores (name, slug) "
+            "VALUES ('Promotion Two', 'promotion-two') RETURNING id",
+        )
+        user_id = await scalar(
+            RUNTIME_URL,
+            "INSERT INTO users (email) VALUES ('promotion-owner@example.com') RETURNING id",
+        )
+        product_id = await scalar(
+            RUNTIME_URL,
+            """
+            INSERT INTO products (store_id, name, slug)
+            VALUES (:store_id, 'Eligible product', 'eligible-product') RETURNING id
+            """,
+            {"store_id": store_id},
+        )
+        second_product_id = await scalar(
+            RUNTIME_URL,
+            """
+            INSERT INTO products (store_id, name, slug)
+            VALUES (:store_id, 'Second product', 'second-product') RETURNING id
+            """,
+            {"store_id": store_id},
+        )
+        other_product_id = await scalar(
+            RUNTIME_URL,
+            """
+            INSERT INTO products (store_id, name, slug)
+            VALUES (:store_id, 'Foreign product', 'foreign-product') RETURNING id
+            """,
+            {"store_id": other_store_id},
+        )
+        promotion_id = await scalar(
+            RUNTIME_URL,
+            """
+            INSERT INTO promotions (
+                store_id, name, promotion_type, currency_code,
+                percentage_basis_points, starts_at, created_by_user_id
+            ) VALUES (
+                :store_id, 'Ten percent', 'percentage', 'USD', 1000,
+                '2026-01-01T00:00:00Z', :user_id
+            ) RETURNING id
+            """,
+            {"store_id": store_id, "user_id": user_id},
+        )
+        assert (
+            await scalar(RUNTIME_URL, "SELECT uuid_extract_version(:id)", {"id": promotion_id}) == 7
+        )
+        assert (
+            await scalar(
+                RUNTIME_URL,
+                "SELECT pg_typeof(starts_at)::text FROM promotions WHERE id = :id",
+                {"id": promotion_id},
+            )
+            == "timestamp with time zone"
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            """
+            INSERT INTO promotions (
+                store_id, name, promotion_type, currency_code,
+                percentage_basis_points, starts_at, ends_at, created_by_user_id
+            ) VALUES (
+                :store_id, 'Bad schedule', 'percentage', 'USD', 1000,
+                '2026-02-01T00:00:00Z', '2026-01-01T00:00:00Z', :user_id
+            )
+            """,
+            {"store_id": store_id, "user_id": user_id},
+            IntegrityError,
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            "UPDATE promotions SET coupon_code = 'save-10' WHERE id = :id",
+            {"id": promotion_id},
+            IntegrityError,
+        )
+        await execute(
+            RUNTIME_URL,
+            "UPDATE promotions SET coupon_code = 'SAVE-10' WHERE id = :id",
+            {"id": promotion_id},
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            """
+            INSERT INTO promotions (
+                store_id, name, promotion_type, currency_code,
+                fixed_amount_minor, starts_at, coupon_code, created_by_user_id
+            ) VALUES (
+                :store_id, 'Duplicate code', 'fixed_amount', 'USD', 100,
+                '2026-01-01T00:00:00Z', 'SAVE-10', :user_id
+            )
+            """,
+            {"store_id": store_id, "user_id": user_id},
+            IntegrityError,
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            """
+            INSERT INTO promotion_scope_assignments (
+                store_id, promotion_id, scope_role, scope_type,
+                product_id, assigned_by_user_id
+            ) VALUES (
+                :other_store_id, :promotion_id, 'qualifying', 'product',
+                :other_product_id, :user_id
+            )
+            """,
+            {
+                "other_store_id": other_store_id,
+                "promotion_id": promotion_id,
+                "other_product_id": other_product_id,
+                "user_id": user_id,
+            },
+            IntegrityError,
+        )
+        scope_id = await scalar(
+            RUNTIME_URL,
+            """
+            INSERT INTO promotion_scope_assignments (
+                store_id, promotion_id, scope_role, scope_type, product_id,
+                assigned_by_user_id, assigned_at, removed_by_user_id, removed_at
+            ) VALUES (
+                :store_id, :promotion_id, 'qualifying', 'product', :product_id,
+                :user_id, '2026-01-01T00:00:00Z', :user_id, '2026-02-01T00:00:00Z'
+            ) RETURNING id
+            """,
+            {
+                "store_id": store_id,
+                "promotion_id": promotion_id,
+                "product_id": product_id,
+                "user_id": user_id,
+            },
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            """
+            INSERT INTO promotion_scope_assignments (
+                store_id, promotion_id, scope_role, scope_type,
+                product_id, assigned_by_user_id, assigned_at
+            ) VALUES (
+                :store_id, :promotion_id, 'qualifying', 'product',
+                :product_id, :user_id, '2026-01-15T00:00:00Z'
+            )
+            """,
+            {
+                "store_id": store_id,
+                "promotion_id": promotion_id,
+                "product_id": product_id,
+                "user_id": user_id,
+            },
+            IntegrityError,
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            "UPDATE promotion_scope_assignments SET product_id = :product_id WHERE id = :id",
+            {"product_id": second_product_id, "id": scope_id},
+        )
+        await execute(
+            RUNTIME_URL,
+            """
+            UPDATE promotions SET status = 'archived', archived_at = CURRENT_TIMESTAMP,
+                version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = :id
+            """,
+            {"id": promotion_id},
+        )
+        await expect_database_error(
+            RUNTIME_URL,
+            """
+            UPDATE promotions SET status = 'active', archived_at = NULL,
+                version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = :id
+            """,
+            {"id": promotion_id},
+            IntegrityError,
+        )
+        expected_update_columns = [
+            "archived_at",
+            "coupon_code",
+            "description",
+            "eligibility_mode",
+            "ends_at",
+            "maximum_discount_amount_minor",
+            "maximum_discounted_units",
+            "minimum_qualifying_quantity",
+            "minimum_subtotal_minor",
+            "name",
+            "priority",
+            "reward_scope_mode",
+            "stackable",
+            "starts_at",
+            "status",
+            "updated_at",
+            "version",
+        ]
+        assert (
+            await scalar(
+                MIGRATION_URL,
+                """
+            SELECT array_agg(column_name ORDER BY column_name)
+            FROM information_schema.role_column_grants
+            WHERE grantee = 'commerce_runtime' AND table_name = 'promotions'
+              AND privilege_type = 'UPDATE'
+            """,
+            )
+            == expected_update_columns
+        )
+        assert await scalar(
+            MIGRATION_URL,
+            """
+            SELECT array_agg(column_name ORDER BY column_name)
+            FROM information_schema.role_column_grants
+            WHERE grantee = 'commerce_runtime'
+              AND table_name = 'promotion_scope_assignments'
+              AND privilege_type = 'UPDATE'
+            """,
+        ) == ["removed_at", "removed_by_user_id"]
+        for table in ("promotions", "promotion_scope_assignments"):
+            assert await scalar(
+                MIGRATION_URL,
+                """
+                SELECT has_table_privilege('commerce_runtime', :table, 'SELECT')
+                   AND has_table_privilege('commerce_runtime', :table, 'INSERT')
+                   AND NOT has_table_privilege('commerce_runtime', :table, 'UPDATE')
+                   AND NOT has_table_privilege('commerce_runtime', :table, 'DELETE')
+                   AND NOT has_table_privilege('commerce_runtime', :table, 'TRUNCATE')
+                   AND NOT has_table_privilege('commerce_auth', :table, 'SELECT')
+                   AND NOT EXISTS (
+                       SELECT 1 FROM information_schema.table_privileges
+                       WHERE grantee = 'PUBLIC' AND table_name = :table
+                   )
+                """,
+                {"table": table},
+            )
+            assert await scalar(
+                MIGRATION_URL,
+                "SELECT tableowner = 'commerce_migration' FROM pg_tables WHERE tablename = :table",
+                {"table": table},
+            )
+            await expect_database_error(RUNTIME_URL, f"DELETE FROM {table}")
+            await expect_database_error(RUNTIME_URL, f"TRUNCATE TABLE {table}")
+        for function in (
+            "promotion_lifecycle_guard()",
+            "promotion_scope_history_guard()",
+            "promotion_scope_overlap_guard()",
+        ):
+            assert not await scalar(
+                MIGRATION_URL,
+                "SELECT has_function_privilege('commerce_runtime', :function, 'EXECUTE')",
+                {"function": function},
+            )
+
+    asyncio.run(verify())
+
+
+@requires_database
+def test_promotion_migration_round_trip(migrated_database: None) -> None:
+    config = alembic_config()
+    command.downgrade(config, "0013")
+    try:
+        assert not asyncio.run(
+            scalar(MIGRATION_URL, "SELECT to_regclass('public.promotions') IS NOT NULL")
+        )
+        assert not asyncio.run(
+            scalar(
+                MIGRATION_URL,
+                "SELECT to_regclass('public.promotion_scope_assignments') IS NOT NULL",
+            )
+        )
+    finally:
+        command.upgrade(config, "head")
+    assert asyncio.run(scalar(MIGRATION_URL, "SELECT to_regclass('public.promotions') IS NOT NULL"))
 
 
 @requires_database
