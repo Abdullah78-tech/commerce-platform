@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/start-storefront.mjs --dev",
+    "dev:demo": "node scripts/start-demo.mjs",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start-storefront.mjs",
     "lint": "eslint .",
     "test": "vitest",
     "test:run": "vitest run",
