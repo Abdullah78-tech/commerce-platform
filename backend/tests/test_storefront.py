@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -11,6 +12,8 @@ from starlette.responses import Response
 
 from app.api.v1.routes.storefront import _json_response, router
 from app.core.config import Settings
+from app.database.session import dispose_session_factories
+from app.main import create_application
 from app.schemas.storefront import PublicCurrency, PublicModel, StorefrontConfiguration
 from app.security.storefront_headers import StorefrontHeadersMiddleware
 from app.services.storefront import StorefrontInputError, StorefrontService
@@ -142,6 +145,9 @@ def test_production_rejects_local_storefront_mapping() -> None:
             auth_database_url=(
                 "postgresql+asyncpg://commerce_auth:StrongPass9Q7z@db.example.com/commerce"
             ),
+            storefront_database_url=(
+                "postgresql+asyncpg://commerce_storefront_app:StrongPass9Q7z@db.example.com/commerce"
+            ),
             trusted_hosts=["electronics.example.com"],
             cors_origins=["https://admin.example.com"],
             login_limit_hmac_key=SecretStr("A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e"),
@@ -167,6 +173,32 @@ def test_storefront_routes_are_get_only_and_never_accept_store_id() -> None:
         "/storefront/products/{product_slug}/variants/{variant_id}",
         "/storefront/media/{asset_id}",
     }
+
+
+def test_storefront_endpoint_fails_closed_without_dedicated_database_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        environment="test",
+        database_url=("postgresql+asyncpg://commerce_runtime:StrongPass9Q7z@localhost/commerce"),
+        auth_database_url=("postgresql+asyncpg://commerce_auth:StrongPass9Q7z@localhost/commerce"),
+        migration_database_url=(
+            "postgresql+asyncpg://commerce_migration:StrongPass9Q7z@localhost/commerce"
+        ),
+        trusted_hosts=["store.example.com"],
+    )
+    monkeypatch.setattr("app.main.get_settings", lambda: settings)
+    monkeypatch.setattr("app.database.session.get_settings", lambda: settings)
+    with TestClient(create_application(), raise_server_exceptions=False) as client:
+        response = client.get("/api/v1/storefront", headers={"Host": "store.example.com"})
+    assert response.status_code == 500
+    assert response.headers["cache-control"] == "no-store"
+    assert "commerce_runtime" not in response.text
+    assert "database" not in response.text.lower()
+    assert response.json() == {"detail": {"code": "storefront_unavailable"}}
+    # The lifespan also disposes all factories; this explicit call protects the
+    # test even if application startup behavior changes.
+    asyncio.run(dispose_session_factories())
 
 
 def test_cursor_contract_is_bounded_typed_and_deterministic() -> None:

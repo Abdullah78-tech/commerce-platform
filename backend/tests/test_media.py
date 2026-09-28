@@ -160,6 +160,9 @@ def test_production_local_media_requires_explicit_protected_root() -> None:
         "environment": "production",
         "database_url": "postgresql+asyncpg://commerce_runtime:UnitPass9Q7z@db/commerce",
         "auth_database_url": "postgresql+asyncpg://commerce_auth:UnitPass9Q7z@db/commerce",
+        "storefront_database_url": (
+            "postgresql+asyncpg://commerce_storefront_app:UnitPass9Q7z@db/commerce"
+        ),
         "trusted_hosts": ["api.example.com"],
         "cors_origins": ["https://admin.example.com"],
         "login_limit_hmac_key": "A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e",
@@ -183,6 +186,9 @@ def test_local_provider_fails_closed_when_host_permissions_cannot_be_verified() 
         environment="production",
         database_url="postgresql+asyncpg://commerce_runtime:UnitPass9Q7z@db/commerce",
         auth_database_url="postgresql+asyncpg://commerce_auth:UnitPass9Q7z@db/commerce",
+        storefront_database_url=(
+            "postgresql+asyncpg://commerce_storefront_app:UnitPass9Q7z@db/commerce"
+        ),
         trusted_hosts=["api.example.com"],
         cors_origins=["https://admin.example.com"],
         login_limit_hmac_key=SecretStr("A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e"),

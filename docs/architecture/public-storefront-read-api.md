@@ -122,21 +122,25 @@ These headers are applied by a path-scoped outer middleware, including validatio
 routing, trusted-host, dependency, and unexpected-error responses; non-storefront routes
 are unaffected.
 
-The public dependency uses the existing `commerce_runtime` connection only inside a
-PostgreSQL `READ ONLY` transaction. Migration 0015 adds no grants: runtime retains the
-exact established per-table privileges needed by the administrative modular monolith,
-`commerce_auth` receives no catalog access, and `PUBLIC` receives none. The transaction
-mode prevents writes through a storefront request, but `commerce_runtime` is not a
-least-privileged public-read role because it retains broader catalog and administrative
-access for the modular monolith.
+The public dependency uses a dedicated engine configured only by
+`STOREFRONT_DATABASE_URL`. The URL must identify `commerce_storefront_app`; missing,
+runtime, authentication, migration, malformed, or incorrect credentials fail closed and
+there is no fallback. This LOGIN role has membership only in the NOLOGIN
+`commerce_storefront` group. Every request still starts a PostgreSQL `READ ONLY`
+transaction as an independent database-enforced defense.
 
-This shared role is a temporary pre-production limitation. Public production exposure
-has a mandatory security gate: provision and test a dedicated read-only storefront role
-(or an equivalently isolated database credential/RLS boundary), configure the public
-session factory to use it, and verify exact direct and effective privileges before
-traffic is enabled. Migration-owner credentials are never loaded by the application.
-Until that gate is complete, tenant predicates, read-only transactions, and integration
-tests are defense in depth rather than a claim of database-role least privilege.
+Migration 0016 grants the group SELECT on only the 25 tables queried by the storefront
+repository. It grants no authentication, user, membership, platform-role, audit,
+promotion, administrative-currency, inventory-history, or selling-unit access. The group
+and login have no write, sequence, business-function execution, ownership, CREATE, TEMP,
+role-management, or elevated role attributes. Migration 0016 replaces legacy PUBLIC
+execution on the four catalog guard functions with direct `commerce_runtime` execution
+required by write-side variant validation. The login has no direct table grants.
+`commerce_runtime` retains its
+administrative modular-monolith grants, `commerce_auth` retains only its authentication
+surface, and `PUBLIC` receives no table access. Alembic continues to use only its owner
+URL. Downgrading 0016 revokes exactly the storefront SELECT grants and restores the 0015
+table privilege state without deleting operator-managed roles.
 
 ## Deferred work
 

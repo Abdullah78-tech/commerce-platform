@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     auth_database_url: str | None = Field(
         default=None, validation_alias="AUTH_DATABASE_URL", repr=False
     )
+    storefront_database_url: str | None = Field(
+        default=None, validation_alias="STOREFRONT_DATABASE_URL", repr=False
+    )
     migration_database_url: str | None = Field(
         default=None, validation_alias="MIGRATION_DATABASE_URL", repr=False
     )
@@ -59,6 +62,11 @@ class Settings(BaseSettings):
         for name, value, role in (
             ("DATABASE_URL", self.database_url, "commerce_runtime"),
             ("AUTH_DATABASE_URL", self.auth_database_url, "commerce_auth"),
+            (
+                "STOREFRONT_DATABASE_URL",
+                self.storefront_database_url,
+                "commerce_storefront_app",
+            ),
             ("MIGRATION_DATABASE_URL", self.migration_database_url, "commerce_migration"),
         ):
             if value is not None:
@@ -72,6 +80,8 @@ class Settings(BaseSettings):
                 raise ValueError("DATABASE_URL is required in production")
             if not self.auth_database_url:
                 raise ValueError("AUTH_DATABASE_URL is required in production")
+            if not self.storefront_database_url:
+                raise ValueError("STOREFRONT_DATABASE_URL is required in production")
             if self.admin_secure_cookies is False:
                 raise ValueError("Production administrator cookies must be secure")
             if not self.trusted_hosts or any(
@@ -141,6 +151,11 @@ class Settings(BaseSettings):
         if not self.auth_database_url:
             raise ValueError("AUTH_DATABASE_URL is required for authentication")
         return self.auth_database_url
+
+    def require_storefront_database_url(self) -> str:
+        if not self.storefront_database_url:
+            raise ValueError("STOREFRONT_DATABASE_URL is required for public storefront access")
+        return self.storefront_database_url
 
     def require_login_limit_hmac_key(self) -> str:
         if self.login_limit_hmac_key is None:

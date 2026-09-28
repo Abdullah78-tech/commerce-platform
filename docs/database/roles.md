@@ -8,6 +8,8 @@ Development uses the pinned official `postgres:18.6-bookworm` image.
 | `commerce_migration` | Reviewed Alembic schema changes | Database and public-schema owner; owns objects it creates; no superuser, role creation, database creation, replication, or BYPASSRLS privileges |
 | `commerce_runtime` | Authorization and business queries | LOGIN, database CONNECT, public-schema USAGE, and migration-defined business-table grants; no authentication-table access after migration 0009 |
 | `commerce_auth` | Administrator authentication | LOGIN, CONNECT, public-schema USAGE, and the exact authentication grants established by migration 0008 and verified by migration 0009 |
+| `commerce_storefront` | Public storefront query boundary | NOLOGIN group, CONNECT, public-schema USAGE, and only the SELECT grants established by migration 0016 |
+| `commerce_storefront_app` | Public storefront application connection | LOGIN with membership only in `commerce_storefront`; no direct object grants |
 
 Future reviewed migrations must grant the runtime role only the table and sequence
 permissions their features need. There are no business tables, blanket default
@@ -54,31 +56,51 @@ verify the separate authentication engine, then apply migration `0009`. Downgrad
 originally granted by migration `0004`; it does not grant runtime access to the shared
 rate-limit table or alter any `commerce_auth` privilege.
 
+Migration `0016` grants `commerce_storefront` SELECT on exactly the tables used by the
+public repository: stores and verified domains; currencies, default currency settings,
+and price lists; categories, collections, products, descriptions, variants, prices,
+taxonomy assignments, options and values; public media assignments; storefront
+attribute definitions, choices, assignments, and values; and inventory locations and
+levels used to reduce stock to public availability. It grants no access to users,
+memberships, platform roles, authentication tables, audit logs, promotions, inventory
+history, enabled-currency administration, or selling units. It grants no write, sequence,
+function-execution, ownership, CREATE, or TEMP privilege. Migration 0016 also replaces
+legacy PUBLIC execution on the four Phase 3D-A catalog guard functions with direct
+`commerce_runtime` execution required by deferred write-side variant validation, so
+PUBLIC membership cannot bypass that boundary. `commerce_storefront_app` receives this surface
+only through its single intended group membership. Downgrading 0016 revokes exactly
+these SELECT grants and restores the 0015 table-privilege state; role provisioning and
+base CONNECT/USAGE remain operator-managed.
+
 ## Credentials and connection URLs
 
 The root `.env.example` describes Compose inputs. Copy it to an untracked `.env`
-and replace all four password placeholders with distinct local secrets:
+and replace all five password placeholders with distinct local secrets:
 
 - `POSTGRES_PASSWORD`: bootstrap password (the Compose bootstrap username is fixed).
 - `MIGRATION_DATABASE_PASSWORD`: migration-owner password.
 - `RUNTIME_DATABASE_PASSWORD`: runtime password.
 - `AUTH_DATABASE_PASSWORD`: authentication password.
+- `STOREFRONT_DATABASE_PASSWORD`: public storefront application password.
 
 Copy `backend/.env.example` to untracked `backend/.env`. Set `DATABASE_URL` to the
-runtime credentials and `MIGRATION_DATABASE_URL` to the migration credentials,
-and `AUTH_DATABASE_URL` to the auth credentials, using the same database and host/port.
+runtime credentials, `MIGRATION_DATABASE_URL` to the migration credentials,
+`AUTH_DATABASE_URL` to the auth credentials, and `STOREFRONT_DATABASE_URL` to
+`commerce_storefront_app`, using the same database and host/port.
 Percent-encode special characters in URL
 user information, including `%`, `@`, `/`, and `#`. Root password inputs are raw
 passwords, not URL-encoded values. Environment variables override backend `.env`.
 The old `COMMERCE_DATABASE_URL` variable is no longer used.
 
-Both URLs must use `postgresql+asyncpg` and their designated role name. The only
+All URLs must use `postgresql+asyncpg` and their designated role name. The only
 supported URL query option is `ssl` (for example `?ssl=require`); other query
 options are rejected to prevent connection identity overrides. No connection URL
 has an implicit default. Development health checks can run without a database;
-database access requires `DATABASE_URL`. Production startup requires it and
-rejects recognizable placeholder passwords. Alembic always requires
-`MIGRATION_DATABASE_URL` and never falls back to the runtime URL or `alembic.ini`.
+database access requires `DATABASE_URL`. Production startup also requires the
+authentication and storefront URLs and rejects recognizable placeholder passwords. A
+public request requires `STOREFRONT_DATABASE_URL` even outside production; its engine
+never falls back to runtime, authentication, or migration credentials. Alembic always
+requires `MIGRATION_DATABASE_URL` and never falls back to the runtime URL or `alembic.ini`.
 In production, a supplied migration URL is checked for placeholders too.
 Runtime deployments should omit migration credentials; the migration environment
 must supply only its owner URL and environment name. Alembic does not load API,
@@ -87,14 +109,17 @@ Do not log settings dumps, URLs, environment files, or validation input objects.
 
 ## First start and existing data
 
-The official image runs `infrastructure/postgres/10-roles.sql` and then
-`infrastructure/postgres/20-auth-role.sql` only when initializing an empty data
+The official image runs `infrastructure/postgres/10-roles.sql`, then
+`infrastructure/postgres/20-auth-role.sql`, and finally
+`infrastructure/postgres/30-storefront-role.sql` only when initializing an empty data
 directory. They read passwords with psql `\getenv` and use SQL-literal quoting,
 without shell interpolation or password command-line arguments. The first script
 creates the migration and runtime roles, transfers database/schema ownership, and
-removes PUBLIC database/schema privileges. The second creates `commerce_auth` and
-grants only database CONNECT and schema USAGE; migration 0008 grants table access.
-Credentials are not echoed by either script.
+removes PUBLIC database/schema privileges. The second creates `commerce_auth`; the third
+creates the storefront group and login and grants the login only its intended membership.
+Those scripts grant only database CONNECT and schema USAGE to their respective
+application boundary; migrations 0008 and 0016 grant table access. Credentials are not
+echoed by any script.
 Compose explicitly selects SCRAM authentication for TCP connections, including
 loopback connections. Local Unix-socket access inside the container retains the
 official image's trusted operator access; Docker access is therefore privileged.
@@ -108,11 +133,19 @@ the bootstrap password:
 psql -h 127.0.0.1 -U commerce_bootstrap -d $env:POSTGRES_DB -f infrastructure/postgres/20-auth-role.sql
 ```
 
-This idempotent script safely quotes and suppresses password statements, checks
-existing role flags, and creates or rotates only `commerce_auth`; it changes no
-application tables. It requires a superuser operator connection. Alembic downgrade
-removes 0008 grants and its counter table but leaves the role and password in place.
-Review role removal separately. See [Phase 3S-A hardening](../security/phase-3s-a.md).
+Before upgrading an existing database to 0016, provision the storefront roles in the
+same way with a distinct `STOREFRONT_DATABASE_PASSWORD`:
+
+```powershell
+psql -h 127.0.0.1 -U commerce_bootstrap -d $env:POSTGRES_DB -f infrastructure/postgres/30-storefront-role.sql
+```
+
+These idempotent scripts safely quote and suppress password statements, check existing
+role flags and memberships, and create or rotate only their named application-role
+boundary; they change no application tables. They require a superuser operator
+connection. Alembic downgrade removes migration-managed grants but leaves roles and
+passwords in place. Review role removal separately. See
+[Phase 3S-A hardening](../security/phase-3s-a.md).
 
 Restarting an initialized container does **not** rerun initialization, change
 passwords, or reconcile grants. Changing environment values alone does not rotate

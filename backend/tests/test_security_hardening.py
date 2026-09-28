@@ -16,10 +16,12 @@ from app.services.login_limit import client_hash
 
 RUNTIME_URL = "postgresql+asyncpg://commerce_runtime:UnitPass9Q7z@localhost/commerce"
 AUTH_URL = "postgresql+asyncpg://commerce_auth:UnitPass9Q7z@localhost/commerce"
+STOREFRONT_URL = "postgresql+asyncpg://commerce_storefront_app:UnitPass9Q7z@localhost/commerce"
 PRODUCTION = {
     "environment": "production",
     "database_url": RUNTIME_URL,
     "auth_database_url": AUTH_URL,
+    "storefront_database_url": STOREFRONT_URL,
     "trusted_hosts": ["api.example.com"],
     "cors_origins": ["https://admin.example.com"],
     "login_limit_hmac_key": "A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e",

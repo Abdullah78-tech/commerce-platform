@@ -16,9 +16,12 @@ Copy-Item frontend/.env.example frontend/.env.local
 
 Never commit the populated files.
 
-Set all four root database passwords and three backend URLs as described in
-[database roles and initialization](../database/roles.md). FastAPI uses `DATABASE_URL`
-with `commerce_runtime`; Alembic uses `MIGRATION_DATABASE_URL` with `commerce_migration`.
+Set all five root database passwords and four backend URLs as described in
+[database roles and initialization](../database/roles.md). Administrative FastAPI paths
+use `DATABASE_URL` with `commerce_runtime`, authentication uses `AUTH_DATABASE_URL`, and
+public storefront reads use the fail-closed `STOREFRONT_DATABASE_URL` with
+`commerce_storefront_app`; Alembic uses `MIGRATION_DATABASE_URL` with
+`commerce_migration`.
 Set `COMMERCE_LOGIN_LIMIT_HMAC_KEY` to a distinct random secret.
 Initialization only runs on a new data directory. Preserve existing database volumes;
 changing to the PostgreSQL 18 image and volume target is not an in-place data upgrade.

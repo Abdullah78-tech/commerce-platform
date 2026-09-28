@@ -121,7 +121,12 @@ async def _legacy_state() -> list[tuple[str, str, str | None]]:
         async with engine.connect() as connection:
             rows = await connection.execute(
                 sa.text("""
-                SELECT c.relname, c.relowner::regrole::text, c.relacl::text
+                SELECT c.relname, c.relowner::regrole::text,
+                       (
+                           SELECT string_agg(privilege::text, ',' ORDER BY privilege::text)
+                           FROM unnest(c.relacl) privilege
+                           WHERE privilege::text NOT LIKE 'commerce_storefront=%'
+                       ) AS legacy_acl
                 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
                 WHERE n.nspname='public' AND c.relkind IN ('r','p','S')
                   AND c.relname NOT IN (

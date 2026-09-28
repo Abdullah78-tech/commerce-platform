@@ -15,11 +15,11 @@ from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings, validate_database_url
-from app.database.session import dispose_session_factories
+from app.database.session import dispose_session_factories, get_storefront_database_session
 from app.main import create_application
 from app.models.attributes import (
     AttributeChoice,
@@ -51,11 +51,12 @@ from app.services.storefront_domain import ResolvedStorefront
 MIGRATION_URL = os.getenv("PHASE3I_MIGRATION_DATABASE_URL", "")
 RUNTIME_URL = os.getenv("PHASE3I_RUNTIME_DATABASE_URL", "")
 AUTH_URL = os.getenv("PHASE3I_AUTH_DATABASE_URL", "")
+STOREFRONT_URL = os.getenv("PHASE3I_STOREFRONT_DATABASE_URL", "")
 EXPECTED_DATABASE = os.getenv("PHASE3I_EXPECTED_DATABASE", "")
 BACKEND = Path(__file__).resolve().parents[2]
 
 pytestmark = pytest.mark.skipif(
-    not all((MIGRATION_URL, RUNTIME_URL, AUTH_URL)),
+    not all((MIGRATION_URL, RUNTIME_URL, AUTH_URL, STOREFRONT_URL)),
     reason="requires a newly named disposable Phase 3I PostgreSQL 18 database",
 )
 
@@ -74,6 +75,7 @@ async def _preflight() -> None:
         (MIGRATION_URL, "commerce_migration"),
         (RUNTIME_URL, "commerce_runtime"),
         (AUTH_URL, "commerce_auth"),
+        (STOREFRONT_URL, "commerce_storefront_app"),
     ):
         validate_database_url("Phase 3I test URL", url, role, False)
         if make_url(url).database != EXPECTED_DATABASE:
@@ -116,6 +118,7 @@ def migrated_database() -> Iterator[None]:
         environment.setenv("MIGRATION_DATABASE_URL", MIGRATION_URL)
         environment.setenv("DATABASE_URL", RUNTIME_URL)
         environment.setenv("AUTH_DATABASE_URL", AUTH_URL)
+        environment.setenv("STOREFRONT_DATABASE_URL", STOREFRONT_URL)
         environment.setenv("COMMERCE_ENVIRONMENT", "test")
         environment.setenv(
             "COMMERCE_TRUSTED_HOSTS",
@@ -1268,7 +1271,7 @@ async def test_search_migration_metadata_grants_and_ownership(
     try:
         async with engine.connect() as connection:
             assert await connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-                "0015"
+                "0016"
             )
             generated = (
                 await connection.execute(
@@ -1326,6 +1329,12 @@ async def test_search_migration_metadata_grants_and_ownership(
                     sa.text("SELECT has_table_privilege('commerce_auth', :table, 'SELECT')"),
                     {"table": table},
                 )
+                assert await connection.scalar(
+                    sa.text(
+                        "SELECT has_table_privilege('commerce_storefront_app', :table, 'SELECT')"
+                    ),
+                    {"table": table},
+                )
                 assert not await connection.scalar(
                     sa.text("""
                     SELECT EXISTS (
@@ -1345,23 +1354,11 @@ async def test_search_migration_metadata_grants_and_ownership(
 async def test_storefront_transaction_is_database_enforced_read_only(
     migrated_database: None,
 ) -> None:
-    engine = create_async_engine(RUNTIME_URL)
-    try:
-        async with engine.connect() as connection:
-            transaction = await connection.begin()
-            try:
-                await connection.execute(sa.text("SET TRANSACTION READ ONLY"))
-                with pytest.raises(DBAPIError):
-                    await connection.execute(
-                        sa.text(
-                            "INSERT INTO stores (id, name, slug) VALUES (:id, 'Forbidden', :slug)"
-                        ),
-                        {"id": uuid4(), "slug": f"forbidden-{uuid4().hex}"},
-                    )
-            finally:
-                await transaction.rollback()
-    finally:
-        await engine.dispose()
+    observed = False
+    async for session in get_storefront_database_session():
+        assert await session.scalar(sa.text("SHOW transaction_read_only")) == "on"
+        observed = True
+    assert observed
 
 
 async def test_existing_role_boundary_and_ownership_are_unchanged(
@@ -1386,6 +1383,11 @@ async def test_existing_role_boundary_and_ownership_are_unchanged(
             )
             assert not await connection.scalar(
                 sa.text("SELECT has_schema_privilege('commerce_auth', 'public', 'CREATE')")
+            )
+            assert not await connection.scalar(
+                sa.text(
+                    "SELECT has_schema_privilege('commerce_storefront_app', 'public', 'CREATE')"
+                )
             )
             assert not await connection.scalar(
                 sa.text("""
