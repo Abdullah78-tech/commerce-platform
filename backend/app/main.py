@@ -10,6 +10,7 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.database.session import dispose_session_factories
 from app.security.body_limit import BodyLimitMiddleware
+from app.security.storefront_headers import StorefrontHeadersMiddleware
 
 
 def create_application() -> FastAPI:
@@ -54,6 +55,10 @@ def create_application() -> FastAPI:
         allow_credentials=True,
         allow_methods=["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"],
         allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Media-Filename"],
+    )
+    application.add_middleware(
+        StorefrontHeadersMiddleware,
+        api_prefix=settings.api_v1_prefix,
     )
     application.include_router(api_router, prefix=settings.api_v1_prefix)
     return application

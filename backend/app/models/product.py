@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     Index,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -53,6 +55,7 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("store_id", "slug", name="uq_products_store_id_slug"),
         Index("ix_products_store_status_id", "store_id", "status", "id"),
         Index("ix_products_store_name_id", "store_id", "name", "id"),
+        Index("ix_products_search_vector", "search_vector", postgresql_using="gin"),
     )
 
     store_id: Mapped[UUID] = mapped_column(
@@ -64,6 +67,15 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     slug: Mapped[str] = mapped_column(String(160), nullable=False)
     short_description: Mapped[str | None] = mapped_column(String(500))
     description: Mapped[str | None] = mapped_column(Text)
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('simple'::regconfig, "
+            "coalesce(name, '') || ' ' || coalesce(short_description, ''))",
+            persisted=True,
+        ),
+        nullable=False,
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'draft'"))
     version: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("1"))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

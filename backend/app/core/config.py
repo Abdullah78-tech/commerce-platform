@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000"]
     trusted_hosts: list[str] = []
     trusted_proxy_addresses: list[str] = []
+    storefront_local_domain_map: dict[str, str] = Field(default_factory=dict)
     admin_secure_cookies: bool | None = None
     request_body_max_bytes: int = Field(default=1_048_576, ge=8192, le=10_485_760)
     auth_body_max_bytes: int = Field(default=8192, ge=1024, le=1_048_576)
@@ -106,6 +107,8 @@ class Settings(BaseSettings):
                 or root != root.resolve()
             ):
                 raise ValueError("Production media storage root is unsafe")
+            if self.storefront_local_domain_map:
+                raise ValueError("Local storefront domain mappings are forbidden in production")
         for host in self.trusted_hosts:
             if not host or "/" in host or ":" in host or "*" in host:
                 raise ValueError("Trusted hosts must be explicit hostnames")
@@ -114,6 +117,14 @@ class Settings(BaseSettings):
                 ipaddress.ip_address(address)
             except ValueError:
                 raise ValueError("Trusted proxy addresses must be IP literals") from None
+        for alias, canonical in self.storefront_local_domain_map.items():
+            normalized_alias = alias.casefold().rstrip(".")
+            if normalized_alias != alias or not (
+                alias == "localhost" or alias.endswith(".localhost") or alias.endswith(".test")
+            ):
+                raise ValueError("Storefront development aliases must use localhost or .test")
+            if canonical.casefold().rstrip(".") != canonical or "." not in canonical:
+                raise ValueError("Storefront development mappings require canonical domains")
         return self
 
     def require_database_url(self) -> str:

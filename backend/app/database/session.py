@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -53,6 +54,13 @@ async def dispose_session_factories() -> None:
 
 async def get_database_session() -> AsyncIterator[AsyncSession]:
     async with get_async_session_factory().begin() as session:
+        yield session
+
+
+async def get_storefront_database_session() -> AsyncIterator[AsyncSession]:
+    """Use the runtime role inside a database-enforced read-only transaction."""
+    async with get_async_session_factory().begin() as session:
+        await session.execute(text("SET TRANSACTION READ ONLY"))
         yield session
 
 

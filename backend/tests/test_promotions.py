@@ -178,7 +178,9 @@ def test_promotion_routes_are_admin_only_and_authenticated() -> None:
     assert client.get(prefix).status_code == 401
     assert client.post(f"{prefix}/preview", json={}).status_code == 401
     paths = client.get("/openapi.json").json()["paths"]
-    assert not any(path.startswith("/api/v1/storefront") for path in paths)
+    storefront_paths = [path for path in paths if path.startswith("/api/v1/storefront")]
+    assert storefront_paths
+    assert not any("promotion" in path for path in storefront_paths)
 
 
 async def test_stale_promotion_version_maps_to_structured_conflict() -> None:

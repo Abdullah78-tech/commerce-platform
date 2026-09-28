@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -17,7 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -389,6 +390,11 @@ class ProductDescription(Base):
         CheckConstraint("octet_length(document::text) <= 65536", name="document_size_bounded"),
         CheckConstraint("length(plain_text) <= 50000", name="plain_text_bounded"),
         CheckConstraint("updated_at >= created_at", name="updated_at_not_before_created_at"),
+        Index(
+            "ix_product_descriptions_search_vector",
+            "search_vector",
+            postgresql_using="gin",
+        ),
     )
 
     store_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
@@ -398,6 +404,14 @@ class ProductDescription(Base):
         BigInteger, nullable=False, server_default=text("1")
     )
     plain_text: Mapped[str] = mapped_column(Text, nullable=False)
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('simple'::regconfig, coalesce(plain_text, ''))",
+            persisted=True,
+        ),
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )

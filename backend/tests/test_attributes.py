@@ -406,9 +406,18 @@ def test_migration_ddl_matches_mapped_phase3e_tables() -> None:
     ):
         table = model.__table__
         assert isinstance(table, Table)
-        statements.append(str(CreateTable(table).compile(dialect=dialect)).strip() + ";")
+        table_ddl = str(CreateTable(table).compile(dialect=dialect)).strip() + ";"
+        if model is ProductDescription:
+            table_ddl = table_ddl.replace(
+                "\n\tsearch_vector TSVECTOR GENERATED ALWAYS AS "
+                "(to_tsvector('simple'::regconfig, coalesce(plain_text, ''))) "
+                "STORED NOT NULL, ",
+                "",
+            )
+        statements.append(table_ddl)
         statements.extend(
             str(CreateIndex(index).compile(dialect=dialect)).strip() + ";"
             for index in sorted(table.indexes, key=lambda item: str(item.name))
+            if index.name != "ix_product_descriptions_search_vector"
         )
     assert migration["DDL"] == tuple(statements)
