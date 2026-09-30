@@ -21,6 +21,11 @@ import type {
   PublicDescriptionOrderedList,
   PublicDescriptionParagraph,
   PublicMedia,
+  PublicBrandAsset,
+  PublicHomepageSection,
+  PublicNavigationItem,
+  PublicStorefrontPresentation,
+  PublicTheme,
   PublicOptionSelection,
   PublicPrice,
   PublicProductDetail,
@@ -93,8 +98,9 @@ function array<T>(
   value: unknown,
   label: string,
   parser: (item: unknown) => T,
+  maximum = 100,
 ): T[] {
-  if (!Array.isArray(value) || value.length > 100) {
+  if (!Array.isArray(value) || value.length > maximum) {
     throw new StorefrontContractError(`${label} must be a bounded array`);
   }
   return value.map(parser);
@@ -127,10 +133,490 @@ function parseCurrency(value: unknown): PublicCurrency {
   };
 }
 
+function oneOf<T extends string>(
+  value: unknown,
+  values: readonly T[],
+  label: string,
+): T {
+  if (typeof value !== "string" || !values.includes(value as T)) {
+    throw new StorefrontContractError(`${label} is invalid`);
+  }
+  return value as T;
+}
+
+function parseBrandAsset(value: unknown): PublicBrandAsset {
+  const item = object(
+    value,
+    ["url", "mime_type", "width", "height"],
+    "brand asset",
+  );
+  const url = string(item.url, "brand asset.url", 100);
+  if (!PUBLIC_MEDIA_URL.test(url)) {
+    throw new StorefrontContractError("brand asset URL is invalid");
+  }
+  const width = integer(item.width, "brand asset.width", 1);
+  const height = integer(item.height, "brand asset.height", 1);
+  if (width > MEDIA_MAX_DIMENSION || height > MEDIA_MAX_DIMENSION) {
+    throw new StorefrontContractError("brand asset dimensions are invalid");
+  }
+  return {
+    url,
+    mime_type: oneOf(
+      item.mime_type,
+      ["image/jpeg", "image/png", "image/webp"] as const,
+      "brand asset MIME type",
+    ),
+    width,
+    height,
+  };
+}
+
+function parseTheme(value: unknown): PublicTheme {
+  const item = object(
+    value,
+    [
+      "preset",
+      "palette",
+      "typography",
+      "button_style",
+      "corner_radius",
+      "spacing_density",
+      "product_card_style",
+      "header_style",
+      "footer_style",
+    ],
+    "theme",
+  );
+  const rawPalette = object(
+    item.palette,
+    [
+      "background",
+      "surface",
+      "text",
+      "muted_text",
+      "primary",
+      "primary_text",
+      "border",
+    ],
+    "theme palette",
+  );
+  const color = (name: string): string => {
+    const value = string(rawPalette[name], `theme palette ${name}`, 7);
+    if (!/^#[0-9A-F]{6}$/.test(value)) {
+      throw new StorefrontContractError("theme color is invalid");
+    }
+    return value;
+  };
+  return {
+    preset: oneOf(
+      item.preset,
+      ["electronics", "beauty", "furniture", "custom"] as const,
+      "theme preset",
+    ),
+    palette: {
+      background: color("background"),
+      surface: color("surface"),
+      text: color("text"),
+      muted_text: color("muted_text"),
+      primary: color("primary"),
+      primary_text: color("primary_text"),
+      border: color("border"),
+    },
+    typography: oneOf(
+      item.typography,
+      ["modern", "editorial", "geometric"] as const,
+      "theme typography",
+    ),
+    button_style: oneOf(
+      item.button_style,
+      ["solid", "outline", "soft"] as const,
+      "theme button style",
+    ),
+    corner_radius: oneOf(
+      item.corner_radius,
+      ["sharp", "subtle", "rounded", "pill"] as const,
+      "theme corner radius",
+    ),
+    spacing_density: oneOf(
+      item.spacing_density,
+      ["compact", "comfortable", "spacious"] as const,
+      "theme spacing density",
+    ),
+    product_card_style: oneOf(
+      item.product_card_style,
+      ["minimal", "bordered", "elevated"] as const,
+      "theme product card style",
+    ),
+    header_style: oneOf(
+      item.header_style,
+      ["minimal", "centered", "utility"] as const,
+      "theme header style",
+    ),
+    footer_style: oneOf(
+      item.footer_style,
+      ["compact", "columns", "editorial"] as const,
+      "theme footer style",
+    ),
+  };
+}
+
+function safeHref(value: unknown, external: boolean): string {
+  const href = string(value, "navigation href", 500);
+  if (
+    href !== href.trim() ||
+    /[\s\\\u0000-\u001f\u007f]/.test(href) ||
+    /%(?:0[0-9a-f]|1[0-9a-f]|5c|7f)/i.test(href)
+  ) {
+    throw new StorefrontContractError("navigation href is invalid");
+  }
+  if (!external) {
+    if (!href.startsWith("/") || href.startsWith("//") || href.includes("\\")) {
+      throw new StorefrontContractError("internal navigation href is invalid");
+    }
+    return href;
+  }
+  try {
+    const parsed = new URL(href);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      parsed.hash ||
+      (parsed.port && parsed.port !== "443")
+    ) {
+      throw new Error();
+    }
+  } catch {
+    throw new StorefrontContractError("external navigation href is invalid");
+  }
+  return href;
+}
+
+function parseNavigationItem(value: unknown, depth = 1): PublicNavigationItem {
+  if (depth > 2) {
+    throw new StorefrontContractError("navigation nesting is invalid");
+  }
+  const item = object(
+    value,
+    ["label", "href", "external", "children"],
+    "navigation item",
+  );
+  const external = boolean(item.external, "navigation external flag");
+  return {
+    label: string(item.label, "navigation label", 80),
+    href: safeHref(item.href, external),
+    external,
+    children: array(
+      item.children,
+      "navigation children",
+      (child) => parseNavigationItem(child, depth + 1),
+      10,
+    ),
+  };
+}
+
+function parsePublicActionLink(value: unknown): Record<string, unknown> | null {
+  if (value === null) return null;
+  const item = object(value, ["href", "external"], "homepage link");
+  const external = boolean(item.external, "homepage external flag");
+  return { href: safeHref(item.href, external), external };
+}
+
+function parseSlugList(value: unknown, label: string): string[] {
+  return array(
+    value,
+    label,
+    (item) => {
+      const slug = string(item, label, 160);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+        throw new StorefrontContractError(`${label} contains an invalid slug`);
+      }
+      return slug;
+    },
+    12,
+  );
+}
+
+function parseHomepageSection(value: unknown): PublicHomepageSection {
+  const item = object(value, ["type", "key", "content"], "homepage section");
+  const type = oneOf(
+    item.type,
+    [
+      "hero",
+      "announcement",
+      "featured_products",
+      "featured_categories",
+      "featured_collections",
+      "image_with_text",
+      "trust_features",
+      "newsletter",
+    ] as const,
+    "homepage section type",
+  );
+  const allowedContent: Record<typeof type, readonly string[]> = {
+    hero: [
+      "title",
+      "body",
+      "media",
+      "media_alt_text",
+      "decorative",
+      "call_to_action_label",
+      "call_to_action_link",
+    ],
+    announcement: ["text", "link"],
+    featured_products: ["title", "product_slugs"],
+    featured_categories: ["title", "category_slugs"],
+    featured_collections: ["title", "collection_slugs"],
+    image_with_text: [
+      "title",
+      "body",
+      "media",
+      "media_alt_text",
+      "image_position",
+      "link_label",
+      "link",
+    ],
+    trust_features: ["title", "features"],
+    newsletter: ["title", "body"],
+  };
+  const content = object(
+    item.content,
+    allowedContent[type],
+    "homepage content",
+  );
+  let parsedContent: Record<string, unknown>;
+  if (type === "hero") {
+    const media =
+      content.media === null ? null : parseBrandAsset(content.media);
+    const mediaAltText = nullableString(
+      content.media_alt_text,
+      "hero media alt text",
+    );
+    const decorative = boolean(content.decorative, "hero decorative flag");
+    if (
+      (media === null && (mediaAltText !== null || decorative)) ||
+      (media !== null && decorative === (mediaAltText !== null)) ||
+      (mediaAltText !== null &&
+        (mediaAltText !== mediaAltText.trim() ||
+          mediaAltText.length === 0 ||
+          mediaAltText.length > 300))
+    ) {
+      throw new StorefrontContractError("hero media accessibility is invalid");
+    }
+    parsedContent = {
+      title: string(content.title, "hero title", 160),
+      body: nullableString(content.body, "hero body"),
+      media,
+      media_alt_text: mediaAltText,
+      decorative,
+      call_to_action_label: nullableString(
+        content.call_to_action_label,
+        "hero call to action label",
+      ),
+      call_to_action_link: parsePublicActionLink(content.call_to_action_link),
+    };
+  } else if (type === "announcement") {
+    parsedContent = {
+      text: string(content.text, "announcement text", 300),
+      link: parsePublicActionLink(content.link),
+    };
+  } else if (type === "featured_products") {
+    parsedContent = {
+      title: string(content.title, "featured products title", 120),
+      product_slugs: parseSlugList(content.product_slugs, "product slugs"),
+    };
+  } else if (type === "featured_categories") {
+    parsedContent = {
+      title: string(content.title, "featured categories title", 120),
+      category_slugs: parseSlugList(content.category_slugs, "category slugs"),
+    };
+  } else if (type === "featured_collections") {
+    parsedContent = {
+      title: string(content.title, "featured collections title", 120),
+      collection_slugs: parseSlugList(
+        content.collection_slugs,
+        "collection slugs",
+      ),
+    };
+  } else if (type === "image_with_text") {
+    const mediaAltText = string(
+      content.media_alt_text,
+      "image section media alt text",
+      300,
+    );
+    if (mediaAltText !== mediaAltText.trim() || mediaAltText.length === 0) {
+      throw new StorefrontContractError(
+        "image section media alt text is invalid",
+      );
+    }
+    parsedContent = {
+      title: string(content.title, "image section title", 160),
+      body: string(content.body, "image section body", 1000),
+      media: parseBrandAsset(content.media),
+      media_alt_text: mediaAltText,
+      image_position: oneOf(
+        content.image_position,
+        ["start", "end"] as const,
+        "image position",
+      ),
+      link_label: nullableString(
+        content.link_label,
+        "image section link label",
+      ),
+      link: parsePublicActionLink(content.link),
+    };
+  } else if (type === "trust_features") {
+    parsedContent = {
+      title: nullableString(content.title, "trust features title"),
+      features: array(
+        content.features,
+        "trust features",
+        (value) => {
+          const feature = object(
+            value,
+            ["icon", "title", "body"],
+            "trust feature",
+          );
+          return {
+            icon: oneOf(
+              feature.icon,
+              [
+                "delivery",
+                "quality",
+                "returns",
+                "secure",
+                "support",
+                "warranty",
+              ] as const,
+              "trust feature icon",
+            ),
+            title: string(feature.title, "trust feature title", 80),
+            body: string(feature.body, "trust feature body", 200),
+          };
+        },
+        6,
+      ),
+    };
+  } else {
+    parsedContent = {
+      title: string(content.title, "newsletter title", 120),
+      body: nullableString(content.body, "newsletter body"),
+    };
+  }
+  return {
+    type,
+    key: string(item.key, "homepage section key", 64),
+    content: parsedContent,
+  };
+}
+
+function parsePresentation(value: unknown): PublicStorefrontPresentation {
+  const item = object(
+    value,
+    ["branding", "theme", "navigation", "homepage"],
+    "presentation",
+  );
+  const branding = object(
+    item.branding,
+    [
+      "display_name",
+      "tagline",
+      "announcement_text",
+      "announcement_enabled",
+      "logo",
+      "favicon",
+      "social_image",
+      "support_email",
+      "support_phone",
+      "social_links",
+    ],
+    "branding",
+  );
+  const navigation = object(
+    item.navigation,
+    ["header", "footer"],
+    "navigation",
+  );
+  return {
+    branding: {
+      display_name: string(branding.display_name, "branding display name", 200),
+      tagline: nullableString(branding.tagline, "branding tagline"),
+      announcement_text: nullableString(
+        branding.announcement_text,
+        "branding announcement",
+      ),
+      announcement_enabled: boolean(
+        branding.announcement_enabled,
+        "branding announcement state",
+      ),
+      logo: branding.logo === null ? null : parseBrandAsset(branding.logo),
+      favicon:
+        branding.favicon === null ? null : parseBrandAsset(branding.favicon),
+      social_image:
+        branding.social_image === null
+          ? null
+          : parseBrandAsset(branding.social_image),
+      support_email: nullableString(
+        branding.support_email,
+        "branding support email",
+      ),
+      support_phone: nullableString(
+        branding.support_phone,
+        "branding support phone",
+      ),
+      social_links: array(
+        branding.social_links,
+        "branding social links",
+        (value) => {
+          const link = object(value, ["platform", "url"], "social link");
+          return {
+            platform: oneOf(
+              link.platform,
+              [
+                "facebook",
+                "instagram",
+                "linkedin",
+                "pinterest",
+                "tiktok",
+                "x",
+                "youtube",
+              ] as const,
+              "social platform",
+            ),
+            url: safeHref(link.url, true),
+          };
+        },
+        10,
+      ),
+    },
+    theme: parseTheme(item.theme),
+    navigation: {
+      header: array(
+        navigation.header,
+        "header navigation",
+        parseNavigationItem,
+        20,
+      ),
+      footer: array(
+        navigation.footer,
+        "footer navigation",
+        parseNavigationItem,
+        20,
+      ),
+    },
+    homepage: array(
+      item.homepage,
+      "homepage sections",
+      parseHomepageSection,
+      30,
+    ),
+  };
+}
+
 export function parseConfiguration(value: unknown): StorefrontConfiguration {
   const item = object(
     value,
-    ["name", "slug", "canonical_hostname", "currency"],
+    ["name", "slug", "canonical_hostname", "currency", "presentation"],
     "storefront",
   );
   return {
@@ -142,6 +628,10 @@ export function parseConfiguration(value: unknown): StorefrontConfiguration {
       253,
     ),
     currency: parseCurrency(item.currency),
+    presentation:
+      item.presentation === undefined || item.presentation === null
+        ? null
+        : parsePresentation(item.presentation),
   };
 }
 

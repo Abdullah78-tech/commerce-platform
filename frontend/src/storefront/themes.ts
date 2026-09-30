@@ -64,7 +64,9 @@ export function selectStorefrontTheme(
   requestHostname?: string,
 ): StorefrontTheme {
   const hostname = requestHostname?.split(":", 1)[0]?.toLowerCase();
+  const publishedPreset = configuration.presentation?.theme.preset;
   const id =
+    (publishedPreset && publishedPreset !== "custom" && publishedPreset) ||
     (hostname && aliases[hostname]) ||
     aliases[configuration.canonical_hostname] ||
     aliases[configuration.slug] ||

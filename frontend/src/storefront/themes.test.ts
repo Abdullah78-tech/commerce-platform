@@ -11,6 +11,7 @@ const configuration = (
   slug,
   canonical_hostname: hostname,
   currency: { code: "USD", minor_unit_count: 2 },
+  presentation: null,
 });
 
 describe("storefront theme isolation", () => {

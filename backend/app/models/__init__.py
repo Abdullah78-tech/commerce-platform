@@ -39,6 +39,11 @@ from app.models.store_currency_settings import StoreCurrencySettings
 from app.models.store_domain import StoreDomain
 from app.models.store_enabled_currency import StoreEnabledCurrency
 from app.models.store_membership import StoreMembership
+from app.models.storefront_configuration import (
+    StorefrontConfiguration,
+    StorefrontConfigurationRevision,
+    StorefrontRevisionReference,
+)
 from app.models.user import User
 
 __all__ = [
@@ -76,6 +81,9 @@ __all__ = [
     "ProductVariantValue",
     "SellingUnit",
     "Store",
+    "StorefrontConfiguration",
+    "StorefrontConfigurationRevision",
+    "StorefrontRevisionReference",
     "StoreCurrencySettings",
     "StoreDomain",
     "StoreEnabledCurrency",

@@ -131,7 +131,10 @@ async def _legacy_state() -> list[tuple[str, str, str | None]]:
                 WHERE n.nspname='public' AND c.relkind IN ('r','p','S')
                   AND c.relname NOT IN (
                       'media_assets', 'product_media_assignments', 'variant_media_assignments',
-                      'promotions', 'promotion_scope_assignments')
+                      'promotions', 'promotion_scope_assignments',
+                      'storefront_configuration_revisions',
+                      'storefront_configurations',
+                      'storefront_revision_references')
                   AND c.relname NOT LIKE 'inventory_%'
                 ORDER BY c.relname
             """)

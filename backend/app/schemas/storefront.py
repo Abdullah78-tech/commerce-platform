@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.storefront_admin import PublicStorefrontPresentation
+
 Availability = Literal["in_stock", "backorder", "out_of_stock"]
 
 
@@ -23,6 +25,7 @@ class StorefrontConfiguration(PublicModel):
     slug: str
     canonical_hostname: str
     currency: PublicCurrency
+    presentation: PublicStorefrontPresentation | None = None
 
 
 class PublicCategory(PublicModel):

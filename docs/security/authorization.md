@@ -107,3 +107,10 @@ requests derive store and actor identity only from `StoreAccessContext`; preview
 cannot supply price or currency. Identifier-only mutation audits share the request
 transaction. Persistent coupon redemption and usage counting remain deferred until orders
 exist. See [Promotions and deterministic offer evaluation](../database/promotions-and-offer-evaluation.md).
+
+Phase 4B introduces `storefront:manage` for store owners and store administrators. Draft,
+preview, validation, and published-configuration reads use the existing `product:read`
+permission. Product managers and other operational roles cannot change or publish storefront
+presentation. Platform super administrators retain cross-store management through the
+platform-scoped `StoreAccessContext`; assigned store administrators remain limited to their
+own stores. See [Storefront presentation configuration](../database/storefront-presentation.md).

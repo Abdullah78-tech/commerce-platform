@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
 import { BagIcon, CloseIcon, MenuIcon, SearchIcon } from "@/components/icons";
+import { NavigationTree } from "@/components/navigation-tree";
 import { englishMessages } from "@/i18n/messages/en";
 import type {
   PublicCategory,
@@ -59,12 +61,22 @@ export function StoreHeader({ configuration, categories, collections }: Props) {
     };
   }, [open]);
 
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    menuButton.current?.focus();
+  };
+  const branding = configuration.presentation?.branding;
+  const publishedNavigation = configuration.presentation?.navigation.header;
+  const displayName = branding?.display_name ?? configuration.name;
+  const navigationItems = publishedNavigation ?? null;
   return (
     <header className="site-header">
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
+      {branding?.announcement_enabled && branding.announcement_text && (
+        <p className="store-announcement">{branding.announcement_text}</p>
+      )}
       <div className="header-inner">
         <button
           ref={menuButton}
@@ -77,31 +89,46 @@ export function StoreHeader({ configuration, categories, collections }: Props) {
           <MenuIcon className="icon" />
           <span className="sr-only">{englishMessages.navigation.menu}</span>
         </button>
-        <Link
-          className="wordmark"
-          href="/"
-          aria-label={`${configuration.name}, home`}
-        >
-          <span>{configuration.name}</span>
+        <Link className="wordmark" href="/" aria-label={`${displayName}, home`}>
+          {branding?.logo ? (
+            <Image
+              src={branding.logo.url}
+              alt={displayName}
+              width={branding.logo.width}
+              height={branding.logo.height}
+              unoptimized
+            />
+          ) : (
+            <span>{displayName}</span>
+          )}
         </Link>
         <nav className="desktop-navigation" aria-label="Primary navigation">
-          <Link href="/products">{englishMessages.navigation.shop}</Link>
-          {categories.slice(0, 3).map((category) => (
-            <Link
-              key={category.slug}
-              href={`/categories/${encodeURIComponent(category.slug)}`}
-            >
-              {category.name}
-            </Link>
-          ))}
-          {collections.slice(0, 1).map((collection) => (
-            <Link
-              key={collection.slug}
-              href={`/collections/${encodeURIComponent(collection.slug)}`}
-            >
-              {collection.name}
-            </Link>
-          ))}
+          {navigationItems ? (
+            <NavigationTree
+              items={navigationItems}
+              className="navigation-root"
+            />
+          ) : (
+            <>
+              <Link href="/products">{englishMessages.navigation.shop}</Link>
+              {categories.slice(0, 3).map((category) => (
+                <Link
+                  key={category.slug}
+                  href={`/categories/${encodeURIComponent(category.slug)}`}
+                >
+                  {category.name}
+                </Link>
+              ))}
+              {collections.slice(0, 1).map((collection) => (
+                <Link
+                  key={collection.slug}
+                  href={`/collections/${encodeURIComponent(collection.slug)}`}
+                >
+                  {collection.name}
+                </Link>
+              ))}
+            </>
+          )}
         </nav>
         <div className="header-actions">
           <span
@@ -150,7 +177,7 @@ export function StoreHeader({ configuration, categories, collections }: Props) {
           aria-label="Mobile navigation"
         >
           <div className="mobile-navigation-top">
-            <span className="wordmark">{configuration.name}</span>
+            <span className="wordmark">{displayName}</span>
             <button
               ref={closeButton}
               className="icon-button"
@@ -181,24 +208,33 @@ export function StoreHeader({ configuration, categories, collections }: Props) {
             </button>
           </form>
           <nav aria-label="Mobile primary navigation" onClick={close}>
-            <Link href="/">{englishMessages.navigation.home}</Link>
-            <Link href="/products">{englishMessages.navigation.shop}</Link>
-            {categories.map((category) => (
-              <Link
-                key={category.slug}
-                href={`/categories/${encodeURIComponent(category.slug)}`}
-              >
-                {category.name}
-              </Link>
-            ))}
-            {collections.map((collection) => (
-              <Link
-                key={collection.slug}
-                href={`/collections/${encodeURIComponent(collection.slug)}`}
-              >
-                {collection.name}
-              </Link>
-            ))}
+            {navigationItems ? (
+              <NavigationTree
+                items={navigationItems}
+                className="navigation-root"
+              />
+            ) : (
+              <>
+                <Link href="/">{englishMessages.navigation.home}</Link>
+                <Link href="/products">{englishMessages.navigation.shop}</Link>
+                {categories.map((category) => (
+                  <Link
+                    key={category.slug}
+                    href={`/categories/${encodeURIComponent(category.slug)}`}
+                  >
+                    {category.name}
+                  </Link>
+                ))}
+                {collections.map((collection) => (
+                  <Link
+                    key={collection.slug}
+                    href={`/collections/${encodeURIComponent(collection.slug)}`}
+                  >
+                    {collection.name}
+                  </Link>
+                ))}
+              </>
+            )}
           </nav>
           <p className="mobile-currency">
             {configuration.currency.code} /{" "}

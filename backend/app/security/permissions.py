@@ -30,6 +30,7 @@ class Permission(StrEnum):
     STORE_SETTINGS_MANAGE = "store_settings:manage"
     PROMOTIONS_READ = "promotions:read"
     PROMOTIONS_MANAGE = "promotions:manage"
+    STOREFRONT_MANAGE = "storefront:manage"
 
 
 VIEW_PERMISSIONS: Final = frozenset(
@@ -57,6 +58,7 @@ _ROLE_PERMISSIONS = {
         Permission.INVENTORY_MANAGE,
         Permission.STORE_SETTINGS_MANAGE,
         Permission.PROMOTIONS_MANAGE,
+        Permission.STOREFRONT_MANAGE,
     },
     StoreRole.PRODUCT_MANAGER: VIEW_PERMISSIONS
     | {Permission.PRODUCT_MANAGE, Permission.PROMOTIONS_MANAGE},

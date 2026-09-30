@@ -8,6 +8,7 @@ import type {
   PublicCategory,
   PublicCollection,
   PublicMedia,
+  PublicStorefrontPresentation,
   PublicPrice,
   PublicProductDetail,
   PublicProductSummary,
@@ -31,6 +32,79 @@ const ids = [
   "01990000-0000-7000-8000-000000000005",
   "01990000-0000-7000-8000-000000000006",
 ];
+
+function presentation(
+  displayName: string,
+  preset: "electronics" | "beauty" | "furniture",
+  categorySlug: string,
+): PublicStorefrontPresentation {
+  return {
+    branding: {
+      display_name: displayName,
+      tagline: "A carefully considered online collection.",
+      announcement_text: null,
+      announcement_enabled: false,
+      logo: null,
+      favicon: null,
+      social_image: null,
+      support_email: null,
+      support_phone: null,
+      social_links: [],
+    },
+    theme: {
+      preset,
+      palette: {
+        background: "#FFFFFF",
+        surface: "#F3F4F6",
+        text: "#111827",
+        muted_text: "#4B5563",
+        primary: "#1D4ED8",
+        primary_text: "#FFFFFF",
+        border: "#D1D5DB",
+      },
+      typography: "modern",
+      button_style: "solid",
+      corner_radius: "subtle",
+      spacing_density: "comfortable",
+      product_card_style: "bordered",
+      header_style: "minimal",
+      footer_style: "columns",
+    },
+    navigation: {
+      header: [
+        {
+          label: "Shop",
+          href: "/products",
+          external: false,
+          children: [
+            {
+              label: "Featured category",
+              href: `/categories/${categorySlug}`,
+              external: false,
+              children: [],
+            },
+          ],
+        },
+      ],
+      footer: [
+        {
+          label: "Explore",
+          href: "/products",
+          external: false,
+          children: [
+            {
+              label: "Search",
+              href: "/search",
+              external: false,
+              children: [],
+            },
+          ],
+        },
+      ],
+    },
+    homepage: [],
+  };
+}
 
 function image(path: string, alt: string, primary = false): PublicMedia {
   return {
@@ -391,6 +465,11 @@ const stores: Record<string, FixtureStore> = {
       slug: "electronics",
       canonical_hostname: "electronics.localhost",
       currency: { code: "USD", minor_unit_count: 2 },
+      presentation: presentation(
+        "Volt & Form",
+        "electronics",
+        "personal-audio",
+      ),
     },
     categories: [electronicsCategory, cameraCategory],
     collections: [electronicsCollection],
@@ -402,6 +481,7 @@ const stores: Record<string, FixtureStore> = {
       slug: "beauty",
       canonical_hostname: "beauty.localhost",
       currency: { code: "USD", minor_unit_count: 2 },
+      presentation: presentation("Élan Atelier", "beauty", "foundations"),
     },
     categories: [beautyCategory, ritualCategory],
     collections: [beautyCollection],
@@ -413,6 +493,7 @@ const stores: Record<string, FixtureStore> = {
       slug: "furniture",
       canonical_hostname: "furniture.localhost",
       currency: { code: "USD", minor_unit_count: 2 },
+      presentation: presentation("Still House", "furniture", "seating"),
     },
     categories: [furnitureCategory, tablesCategory],
     collections: [furnitureCollection],

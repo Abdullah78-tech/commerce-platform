@@ -8,7 +8,7 @@ Development uses the pinned official `postgres:18.6-bookworm` image.
 | `commerce_migration` | Reviewed Alembic schema changes | Database and public-schema owner; owns objects it creates; no superuser, role creation, database creation, replication, or BYPASSRLS privileges |
 | `commerce_runtime` | Authorization and business queries | LOGIN, database CONNECT, public-schema USAGE, and migration-defined business-table grants; no authentication-table access after migration 0009 |
 | `commerce_auth` | Administrator authentication | LOGIN, CONNECT, public-schema USAGE, and the exact authentication grants established by migration 0008 and verified by migration 0009 |
-| `commerce_storefront` | Public storefront query boundary | NOLOGIN group, CONNECT, public-schema USAGE, and only the SELECT grants established by migration 0016 |
+| `commerce_storefront` | Public storefront query boundary | NOLOGIN group, CONNECT, public-schema USAGE, the 25 table SELECT grants from migration 0016, and SELECT on the published-presentation view from migration 0017 |
 | `commerce_storefront_app` | Public storefront application connection | LOGIN with membership only in `commerce_storefront`; no direct object grants |
 
 Future reviewed migrations must grant the runtime role only the table and sequence
@@ -87,6 +87,13 @@ Copy `backend/.env.example` to untracked `backend/.env`. Set `DATABASE_URL` to t
 runtime credentials, `MIGRATION_DATABASE_URL` to the migration credentials,
 `AUTH_DATABASE_URL` to the auth credentials, and `STOREFRONT_DATABASE_URL` to
 `commerce_storefront_app`, using the same database and host/port.
+
+Migration `0017` does not grant either storefront role access to
+`storefront_configurations`, `storefront_configuration_revisions`, or
+`storefront_revision_references`. The group receives SELECT only on the security-barrier
+`storefront_published_configurations` view. The view contains the published presentation
+document and publication timestamp, never draft pointers, actor identifiers, administrative
+versions, or historical references. The login role continues to have no direct object grants.
 Percent-encode special characters in URL
 user information, including `%`, `@`, `/`, and `#`. Root password inputs are raw
 passwords, not URL-encoded values. Environment variables override backend `.env`.

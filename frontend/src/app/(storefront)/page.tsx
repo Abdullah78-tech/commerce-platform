@@ -1,17 +1,26 @@
 import Link from "next/link";
 
 import { ArrowIcon } from "@/components/icons";
+import { HomepageSections } from "@/components/homepage-sections";
 import { ProductGrid } from "@/components/product-card";
 import { englishMessages } from "@/i18n/messages/en";
 import { getStorefrontContext } from "@/storefront/request";
 
 export default async function HomePage() {
-  const { client, theme } = await getStorefrontContext();
+  const { client, configuration, theme } = await getStorefrontContext();
   const [products, categories, collections] = await Promise.all([
     client.products({ limit: 6, sort: "newest" }),
     client.categories(),
     client.collections(),
   ]);
+  const publishedHomepage = configuration.presentation?.homepage;
+  if (publishedHomepage && publishedHomepage.length > 0) {
+    return (
+      <main id="main-content">
+        <HomepageSections sections={publishedHomepage} />
+      </main>
+    );
+  }
   return (
     <main id="main-content">
       <section className="hero page-shell">

@@ -11,6 +11,106 @@ export interface StorefrontConfiguration {
   slug: string;
   canonical_hostname: string;
   currency: PublicCurrency;
+  presentation: PublicStorefrontPresentation | null;
+}
+
+export interface PublicBrandAsset {
+  url: string;
+  mime_type: "image/jpeg" | "image/png" | "image/webp";
+  width: number;
+  height: number;
+}
+
+export interface PublicSocialLink {
+  platform:
+    | "facebook"
+    | "instagram"
+    | "linkedin"
+    | "pinterest"
+    | "tiktok"
+    | "x"
+    | "youtube";
+  url: string;
+}
+
+export interface PublicBranding {
+  display_name: string;
+  tagline: string | null;
+  announcement_text: string | null;
+  announcement_enabled: boolean;
+  logo: PublicBrandAsset | null;
+  favicon: PublicBrandAsset | null;
+  social_image: PublicBrandAsset | null;
+  support_email: string | null;
+  support_phone: string | null;
+  social_links: PublicSocialLink[];
+}
+
+export interface PublicTheme {
+  preset: "electronics" | "beauty" | "furniture" | "custom";
+  palette: {
+    background: string;
+    surface: string;
+    text: string;
+    muted_text: string;
+    primary: string;
+    primary_text: string;
+    border: string;
+  };
+  typography: "modern" | "editorial" | "geometric";
+  button_style: "solid" | "outline" | "soft";
+  corner_radius: "sharp" | "subtle" | "rounded" | "pill";
+  spacing_density: "compact" | "comfortable" | "spacious";
+  product_card_style: "minimal" | "bordered" | "elevated";
+  header_style: "minimal" | "centered" | "utility";
+  footer_style: "compact" | "columns" | "editorial";
+}
+
+export interface PublicNavigationItem {
+  label: string;
+  href: string;
+  external: boolean;
+  children: PublicNavigationItem[];
+}
+
+export interface PublicNavigation {
+  header: PublicNavigationItem[];
+  footer: PublicNavigationItem[];
+}
+
+interface PublicHomepageSectionBase {
+  key: string;
+}
+
+export type PublicHomepageSection = PublicHomepageSectionBase & {
+  type:
+    | "hero"
+    | "announcement"
+    | "featured_products"
+    | "featured_categories"
+    | "featured_collections"
+    | "image_with_text"
+    | "trust_features"
+    | "newsletter";
+  content: Record<string, unknown>;
+};
+
+export interface PublicConfiguredMedia {
+  media: PublicBrandAsset;
+  media_alt_text: string;
+}
+
+export interface PublicHeroMediaAccessibility {
+  media: PublicBrandAsset | null;
+  media_alt_text: string | null;
+  decorative: boolean;
+}
+
+export interface PublicStorefrontPresentation {
+  branding: PublicBranding;
+  theme: PublicTheme;
+  navigation: PublicNavigation;
+  homepage: PublicHomepageSection[];
 }
 
 export interface PublicCategory {

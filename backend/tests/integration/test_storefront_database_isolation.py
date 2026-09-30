@@ -52,6 +52,7 @@ STOREFRONT_TABLES = frozenset(
         "product_attribute_values",
         "inventory_locations",
         "inventory_levels",
+        "storefront_published_configurations",
     }
 )
 SENSITIVE_TABLES = frozenset(

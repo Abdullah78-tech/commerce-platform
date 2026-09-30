@@ -78,6 +78,24 @@ authoritative promotion projection. Cart, checkout, payments, customer authentic
 orders, analytics, and writable storefront operations remain deferred. Quantity and cart
 controls are visibly marked as previews and cannot submit a purchase.
 
+Phase 4B replaces the hostname/slug presentation adapter whenever a validated published
+configuration exists. Branding, controlled theme tokens, header/footer navigation, homepage
+sections, favicon, and social metadata then come from the published public projection. Stores
+without a published configuration retain the existing three development-safe presentation
+presets. Configured header and footer children remain nested under their parents on desktop
+and in the keyboard-managed mobile dialog. Configured image-with-text media always uses its
+validated alt text; hero media uses validated alt text or an explicit decorative empty alt.
+The UI never derives alt text from a URL or identifier. Policy destinations are not accepted
+until the platform has a real store-scoped policy model and public route. Drafts and
+administrative versions are never sent to the storefront client.
+
+There is no standalone admin frontend yet. Phase 4C should add responsive desktop and mobile
+preview frames to the established admin application, approved media/catalog pickers,
+accessible token controls with contrast feedback, deterministic navigation and section
+ordering, stale-version recovery, validation summaries, and an explicit publish action. The
+preview must consume the safe preview projection and must not evaluate stored HTML, CSS, or
+JavaScript.
+
 ## Caching and media
 
 The server-only client keys conditional ETag state by API origin, normalized browser

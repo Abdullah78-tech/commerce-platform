@@ -145,6 +145,39 @@ test("mobile navigation manages focus and closes with Escape", async ({
   ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
+  await menu.click();
+  const dialog = page.getByRole("dialog", { name: "Mobile navigation" });
+  const child = dialog.getByRole("link", { name: "Featured category" });
+  await child.focus();
+  await expect(child).toBeFocused();
+  await child.click();
+  await expect(page).toHaveURL(/\/categories\/personal-audio$/);
+  await expect(dialog).toBeHidden();
+});
+
+test("published header and footer navigation preserve parent-child hierarchy", async ({
+  page,
+}, testInfo) => {
+  await page.goto(url("electronics.localhost"));
+  const primary =
+    testInfo.project.name === "desktop"
+      ? page.getByRole("navigation", { name: "Primary navigation" })
+      : page.getByRole("dialog", { name: "Mobile navigation" });
+  if (testInfo.project.name !== "desktop") {
+    await page.getByRole("button", { name: "Menu" }).click();
+    await expect(primary).toBeVisible();
+  }
+  const shopItem = primary.getByRole("link", { name: "Shop" }).locator("..");
+  await expect(
+    shopItem.getByRole("link", { name: "Featured category" }),
+  ).toHaveAttribute("href", "/categories/personal-audio");
+  const footer = page.getByRole("navigation", { name: "Footer navigation" });
+  const exploreItem = footer
+    .getByRole("link", { name: "Explore" })
+    .locator("..");
+  await expect(
+    exploreItem.getByRole("link", { name: "Search" }),
+  ).toHaveAttribute("href", "/search");
 });
 
 test("URL filters remain shareable after refresh", async ({ page }) => {

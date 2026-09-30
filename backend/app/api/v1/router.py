@@ -10,6 +10,7 @@ from app.api.v1.routes.media import router as media_router
 from app.api.v1.routes.pricing import router as pricing_router
 from app.api.v1.routes.promotions import router as promotions_router
 from app.api.v1.routes.storefront import router as storefront_router
+from app.api.v1.routes.storefront_admin import router as storefront_admin_router
 from app.api.v1.routes.variants import router as variants_router
 
 api_router = APIRouter()
@@ -23,4 +24,5 @@ api_router.include_router(catalog_router)
 api_router.include_router(variants_router)
 api_router.include_router(pricing_router)
 api_router.include_router(promotions_router)
+api_router.include_router(storefront_admin_router)
 api_router.include_router(storefront_router)

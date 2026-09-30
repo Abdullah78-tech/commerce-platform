@@ -9,6 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -26,6 +27,7 @@ from app.repositories.storefront import (
     StorefrontCurrency,
     StorefrontRepository,
 )
+from app.repositories.storefront_configuration import StorefrontConfigurationRepository
 from app.schemas.storefront import (
     Availability,
     PublicAttribute,
@@ -47,8 +49,13 @@ from app.schemas.storefront import (
     PublicVariant,
     StorefrontConfiguration,
 )
+from app.schemas.storefront_admin import StorefrontDraftDocument
 from app.services.description_document import legacy_document
 from app.services.media_storage import LocalMediaStorage, MediaStorageError
+from app.services.storefront_configuration import (
+    StorefrontConfigurationService,
+    StorefrontConfigurationValidationError,
+)
 from app.services.storefront_domain import ResolvedStorefront
 
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -75,11 +82,33 @@ class StorefrontService:
 
     async def configuration(self, context: ResolvedStorefront) -> StorefrontConfiguration:
         currency = await self._currency(context)
+        presentation = None
+        published = await StorefrontConfigurationRepository(self.repo.session).published(
+            context.store_id
+        )
+        if published is not None:
+            try:
+                document = StorefrontDraftDocument.model_validate_json(
+                    json.dumps(
+                        {
+                            "branding": published.branding,
+                            "theme": published.theme,
+                            "navigation": published.navigation,
+                            "homepage": {"sections": published.homepage},
+                        }
+                    )
+                )
+                presentation = await StorefrontConfigurationService(
+                    self.repo.session
+                ).public_projection(context.store_id, document)
+            except (ValidationError, StorefrontConfigurationValidationError):
+                raise StorefrontNotFoundError from None
         return StorefrontConfiguration(
             name=context.name,
             slug=context.slug,
             canonical_hostname=context.canonical_hostname,
             currency=PublicCurrency(code=currency.code, minor_unit_count=currency.minor_unit_count),
+            presentation=presentation,
         )
 
     @staticmethod

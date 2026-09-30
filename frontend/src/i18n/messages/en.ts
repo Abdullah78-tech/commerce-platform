@@ -20,6 +20,14 @@ export const englishMessages = {
     collections: "Selected collections",
     featured: "Featured pieces",
   },
+  presentation: {
+    learnMore: "Learn more",
+    featuredProducts: "Featured products",
+    featuredCategories: "Featured categories",
+    featuredCollections: "Featured collections",
+    newsletterPlaceholder: "Email newsletter subscriptions are coming soon.",
+    socialLinks: "Social links",
+  },
   products: {
     all: "All products",
     results: "Products",
