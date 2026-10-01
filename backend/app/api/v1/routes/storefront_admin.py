@@ -1,7 +1,8 @@
 """Authenticated store-scoped storefront presentation administration."""
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,8 @@ from app.schemas.storefront_admin import (
     NavigationDraftUpdate,
     PublicStorefrontPresentation,
     StorefrontDocumentResponse,
+    StorefrontEditorContextResponse,
+    StorefrontEditorResourcePage,
     StorefrontValidationResponse,
     StorefrontVersionRequest,
     ThemeDraftResponse,
@@ -55,6 +58,35 @@ async def _call[T](operation: Callable[[], Awaitable[T]]) -> T:
             status_code=422,
             detail={"code": "storefront_configuration_invalid", "message": str(error)},
         ) from None
+
+
+@router.get("/editor-context", response_model=StorefrontEditorContextResponse)
+async def get_storefront_editor_context(
+    context: ReadContext, session: DatabaseSession
+) -> StorefrontEditorContextResponse:
+    return await _call(lambda: StorefrontConfigurationService(session).editor_context(context))
+
+
+@router.get("/resources", response_model=StorefrontEditorResourcePage)
+async def get_storefront_editor_resources(
+    context: ReadContext,
+    session: DatabaseSession,
+    resource_type: Annotated[Literal["media", "product", "category", "collection"], Query()],
+    limit: Annotated[int, Query(ge=1, le=50)] = 24,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    selected: Annotated[list[UUID] | None, Query(max_length=30)] = None,
+) -> StorefrontEditorResourcePage:
+    return await _call(
+        lambda: StorefrontConfigurationService(session).editor_resources(
+            context,
+            resource_type=resource_type,
+            limit=limit,
+            search=search,
+            cursor=cursor,
+            selected=[] if selected is None else selected,
+        )
+    )
 
 
 @router.get("/branding/draft", response_model=BrandingDraftResponse)

@@ -24,6 +24,7 @@ from app.repositories.store_domain import StoreDomainRepository
 from app.security.context import PlatformAccessContext
 from app.security.permissions import Permission, StoreRole
 from app.security.principal import VerifiedPrincipal
+from app.services.admin_pagination import InvalidAdminCursorError
 from app.services.authorization import AccessDeniedError, AuthorizationService
 from app.services.platform_role import PlatformRoleService
 from app.services.store_membership import MembershipChangeError, StoreMembershipService
@@ -195,6 +196,62 @@ async def test_cross_store_roles_and_scoped_repository(session: AsyncSession) ->
     )
     await session.flush()
     assert own_domain.store_id == store_a.id
+
+
+async def test_authorized_store_listing_is_membership_scoped_searchable_and_cursor_bound(
+    session: AsyncSession,
+) -> None:
+    user = await add_user(session, "store-browser@example.com")
+    other_user = await add_user(session, "other-browser@example.com")
+    alpha = await add_store(session, "browser-alpha")
+    beta = await add_store(session, "browser-beta")
+    foreign = await add_store(session, "browser-foreign")
+    add_membership(session, store=alpha, user=user, role=StoreRole.STORE_ADMIN)
+    add_membership(session, store=beta, user=user, role=StoreRole.VIEWER)
+    add_membership(session, store=foreign, user=other_user, role=StoreRole.STORE_ADMIN)
+    await session.flush()
+
+    service = AuthorizationService(session)
+    first = await service.authorized_stores(
+        principal=VerifiedPrincipal(user_id=user.id), limit=1, search="browser", cursor=None
+    )
+    assert len(first.items) == 1
+    assert first.next_cursor is not None
+    second = await service.authorized_stores(
+        principal=VerifiedPrincipal(user_id=user.id),
+        limit=1,
+        search="browser",
+        cursor=first.next_cursor,
+    )
+    assert {first.items[0].id, second.items[0].id} == {alpha.id, beta.id}
+    assert foreign.id not in {first.items[0].id, second.items[0].id}
+    with pytest.raises(InvalidAdminCursorError):
+        await service.authorized_stores(
+            principal=VerifiedPrincipal(user_id=other_user.id),
+            limit=1,
+            search="browser",
+            cursor=first.next_cursor,
+        )
+    platform_user = await add_user(session, "platform-browser@example.com")
+    platform_assignment = PlatformRoleAssignment(
+        user_id=platform_user.id,
+        role="platform_super_admin",
+        assigned_by_user_id=platform_user.id,
+    )
+    session.add(platform_assignment)
+    await session.flush()
+    platform_page = await service.authorized_stores(
+        principal=VerifiedPrincipal(user_id=platform_user.id),
+        limit=10,
+        search="browser",
+        cursor=None,
+    )
+    assert {item.id for item in platform_page.items} == {alpha.id, beta.id, foreign.id}
+    assert all(item.authorization_scope == "platform" for item in platform_page.items)
+    assert all(item.role is None for item in platform_page.items)
+    platform_assignment.revoked_at = datetime.now(UTC)
+    platform_assignment.revoked_by_user_id = platform_user.id
+    await session.flush()
 
 
 async def test_current_state_changes_take_effect_immediately(session: AsyncSession) -> None:

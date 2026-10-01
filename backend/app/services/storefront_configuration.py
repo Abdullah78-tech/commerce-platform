@@ -32,12 +32,23 @@ from app.schemas.storefront_admin import (
     PublicStorefrontPresentation,
     StorefrontDocumentResponse,
     StorefrontDraftDocument,
+    StorefrontEditorContextResponse,
+    StorefrontEditorMedia,
+    StorefrontEditorMediaPage,
+    StorefrontEditorNamedResourcePage,
+    StorefrontEditorResource,
+    StorefrontEditorResourcePage,
     StorefrontLink,
     StorefrontValidationResponse,
     ThemeConfiguration,
 )
 from app.security.context import StoreAccessContext
 from app.security.permissions import Permission
+from app.services.admin_pagination import (
+    InvalidAdminCursorError,
+    decode_admin_cursor,
+    encode_admin_cursor,
+)
 from app.services.audit import AuditService
 
 
@@ -211,6 +222,144 @@ class StorefrontConfigurationService:
             version=0 if configuration is None else configuration.version,
             published_at=None if configuration is None else configuration.published_at,
             document=document,
+        )
+
+    async def editor_context(self, context: StoreAccessContext) -> StorefrontEditorContextResponse:
+        context.require(Permission.PRODUCT_READ)
+        store = await self.repo.store(context.store_id)
+        if store is None:
+            raise StorefrontConfigurationNotFoundError
+        return StorefrontEditorContextResponse(
+            store_name=store.name,
+            authorization_scope=context.authorization_scope,
+            role=None if context.role is None else context.role.value,
+            can_manage=context.allows(Permission.STOREFRONT_MANAGE),
+        )
+
+    async def editor_resources(
+        self,
+        context: StoreAccessContext,
+        *,
+        resource_type: str,
+        limit: int,
+        search: str | None,
+        cursor: str | None,
+        selected: list[UUID],
+    ) -> StorefrontEditorResourcePage:
+        context.require(Permission.PRODUCT_READ)
+        if resource_type not in {"media", "product", "category", "collection"}:
+            raise StorefrontConfigurationValidationError("Resource type is invalid")
+        normalized_search = "" if search is None else search.strip()
+        if search is not None and search != normalized_search:
+            raise StorefrontConfigurationValidationError("Search text must be trimmed")
+        if any(ord(character) < 32 or ord(character) == 127 for character in normalized_search):
+            raise StorefrontConfigurationValidationError("Search text is invalid")
+        if len(set(selected)) != len(selected):
+            raise StorefrontConfigurationValidationError("Selected resources must be unique")
+        scope = f"storefront_resources:{context.store_id}:{resource_type}"
+        try:
+            decoded = decode_admin_cursor(cursor, scope=scope, search=normalized_search.casefold())
+        except InvalidAdminCursorError:
+            raise StorefrontConfigurationValidationError("Resource cursor is invalid") from None
+
+        selected_ids = set(selected)
+        if resource_type == "media":
+            after_id = None
+            if decoded is not None:
+                order, after_id = decoded
+                if order:
+                    raise StorefrontConfigurationValidationError("Resource cursor is invalid")
+            page = await self.repo.available_media_page(
+                context.store_id,
+                limit=limit,
+                search=normalized_search,
+                after_id=after_id,
+            )
+            selected_rows = await self.repo.media(context.store_id, selected_ids)
+
+            def media_projection(row: MediaAsset) -> StorefrontEditorMedia:
+                assert row.mime_type is not None
+                assert row.width is not None and row.height is not None
+                return StorefrontEditorMedia(
+                    id=row.id,
+                    mime_type=row.mime_type,  # type: ignore[arg-type]
+                    width=row.width,
+                    height=row.height,
+                    created_at=row.created_at,
+                )
+
+            next_cursor = (
+                encode_admin_cursor(
+                    scope=scope,
+                    search=normalized_search.casefold(),
+                    order="",
+                    identifier=page.rows[-1].id,
+                )
+                if page.has_more and page.rows
+                else None
+            )
+            return StorefrontEditorMediaPage(
+                resource_type="media",
+                items=[media_projection(row) for row in page.rows],
+                selected=[
+                    media_projection(selected_rows[identifier])
+                    for identifier in selected
+                    if identifier in selected_rows
+                ],
+                next_cursor=next_cursor,
+            )
+
+        after = decoded
+        if resource_type == "product":
+            page = await self.repo.available_products_page(
+                context.store_id,
+                limit=limit,
+                search=normalized_search,
+                after=after,
+            )
+            selected_rows = await self.repo.products(context.store_id, selected_ids)
+        elif resource_type == "category":
+            page = await self.repo.available_categories_page(
+                context.store_id,
+                limit=limit,
+                search=normalized_search,
+                after=after,
+            )
+            selected_rows = await self.repo.categories(context.store_id, selected_ids)
+        else:
+            page = await self.repo.available_collections_page(
+                context.store_id,
+                limit=limit,
+                search=normalized_search,
+                after=after,
+            )
+            selected_rows = await self.repo.collections(context.store_id, selected_ids)
+        next_cursor = (
+            encode_admin_cursor(
+                scope=scope,
+                search=normalized_search.casefold(),
+                order=page.rows[-1].name,
+                identifier=page.rows[-1].id,
+            )
+            if page.has_more and page.rows
+            else None
+        )
+        return StorefrontEditorNamedResourcePage(
+            resource_type=resource_type,  # type: ignore[arg-type]
+            items=[
+                StorefrontEditorResource(id=row.id, name=row.name, slug=row.slug)
+                for row in page.rows
+            ],
+            selected=[
+                StorefrontEditorResource(
+                    id=selected_rows[identifier].id,
+                    name=selected_rows[identifier].name,
+                    slug=selected_rows[identifier].slug,
+                )
+                for identifier in selected
+                if identifier in selected_rows
+            ],
+            next_cursor=next_cursor,
         )
 
     async def _authoritative_resources(
@@ -438,8 +587,11 @@ class StorefrontConfigurationService:
                 label=item.label,
                 href=href,
                 external=external,
-                children=[navigation_item(child) for child in item.children],
+                children=enabled_navigation(item.children),
             )
+
+        def enabled_navigation(items: list[NavigationItem]) -> list[PublicNavigationItem]:
+            return [navigation_item(item) for item in items if item.enabled]
 
         homepage: list[PublicHomepageSection] = []
         for section in document.homepage.sections:
@@ -488,8 +640,8 @@ class StorefrontConfigurationService:
             ),
             theme=document.theme,
             navigation=PublicNavigation(
-                header=[navigation_item(item) for item in document.navigation.header],
-                footer=[navigation_item(item) for item in document.navigation.footer],
+                header=enabled_navigation(document.navigation.header),
+                footer=enabled_navigation(document.navigation.footer),
             ),
             homepage=homepage,
         )

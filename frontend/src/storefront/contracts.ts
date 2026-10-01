@@ -510,7 +510,9 @@ function parseHomepageSection(value: unknown): PublicHomepageSection {
   };
 }
 
-function parsePresentation(value: unknown): PublicStorefrontPresentation {
+export function parsePresentation(
+  value: unknown,
+): PublicStorefrontPresentation {
   const item = object(
     value,
     ["branding", "theme", "navigation", "homepage"],

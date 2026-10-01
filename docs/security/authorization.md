@@ -114,3 +114,14 @@ permission. Product managers and other operational roles cannot change or publis
 presentation. Platform super administrators retain cross-store management through the
 platform-scoped `StoreAccessContext`; assigned store administrators remain limited to their
 own stores. See [Storefront presentation configuration](../database/storefront-presentation.md).
+
+Phase 4C applies that matrix to the visual administrator. Its browser controls are not an
+authorization boundary: the same backend dependencies protect every editor read, draft save,
+preview, and publish. The bounded editor-context projection uses `product:read`; mutations
+continue to require `storefront:manage`. Same-origin writes forward the secure administrator
+session and matching CSRF value, and no request body may choose an actor, owner, membership,
+or authorization scope. See [Storefront administration](../development/storefront-administration.md).
+The authorized-store discovery route returns only current active membership stores to an
+ordinary principal and all active stores to a current platform super administrator. Its
+bounded search cursors are principal- and scope-bound. Store selection never grants access;
+every subsequent store route reconstructs `StoreAccessContext` from current database state.

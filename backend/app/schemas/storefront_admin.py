@@ -211,6 +211,7 @@ class StorefrontLink(StrictStorefrontModel):
 class NavigationItem(StrictStorefrontModel):
     key: str = Field(min_length=1, max_length=64)
     label: str = Field(min_length=1, max_length=80)
+    enabled: bool = True
     link: StorefrontLink
     children: list["NavigationItem"] = Field(default_factory=list, max_length=10)
 
@@ -430,6 +431,57 @@ class StorefrontValidationResponse(StrictStorefrontModel):
     valid: Literal[True] = True
     version: int
     warnings: list[str]
+
+
+class StorefrontEditorResource(StrictStorefrontModel):
+    id: UUID
+    name: str
+    slug: str
+
+
+class StorefrontEditorMedia(StrictStorefrontModel):
+    id: UUID
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+    width: int = Field(ge=1, le=4096)
+    height: int = Field(ge=1, le=4096)
+    created_at: datetime
+
+
+class StorefrontEditorContextResponse(StrictStorefrontModel):
+    store_name: str
+    authorization_scope: Literal["platform", "store"]
+    role: (
+        Literal[
+            "store_owner",
+            "store_admin",
+            "product_manager",
+            "order_manager",
+            "inventory_manager",
+            "viewer",
+        ]
+        | None
+    )
+    can_manage: bool
+
+
+class StorefrontEditorMediaPage(StrictStorefrontModel):
+    resource_type: Literal["media"]
+    items: list[StorefrontEditorMedia] = Field(max_length=50)
+    selected: list[StorefrontEditorMedia] = Field(max_length=30)
+    next_cursor: str | None = Field(default=None, max_length=512)
+
+
+class StorefrontEditorNamedResourcePage(StrictStorefrontModel):
+    resource_type: Literal["product", "category", "collection"]
+    items: list[StorefrontEditorResource] = Field(max_length=50)
+    selected: list[StorefrontEditorResource] = Field(max_length=30)
+    next_cursor: str | None = Field(default=None, max_length=512)
+
+
+StorefrontEditorResourcePage = Annotated[
+    StorefrontEditorMediaPage | StorefrontEditorNamedResourcePage,
+    Field(discriminator="resource_type"),
+]
 
 
 class PublicBrandAsset(StrictStorefrontModel):

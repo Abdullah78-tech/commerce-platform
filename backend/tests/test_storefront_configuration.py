@@ -16,11 +16,17 @@ from app.schemas.storefront_admin import (
     HomepageConfiguration,
     NavigationConfiguration,
     StorefrontDraftDocument,
+    StorefrontEditorContextResponse,
     StorefrontLink,
     ThemeConfiguration,
     validate_https_url,
 )
 from app.security.permissions import Permission, StoreRole, permissions_for_role
+from app.services.admin_pagination import (
+    InvalidAdminCursorError,
+    decode_admin_cursor,
+    encode_admin_cursor,
+)
 from app.services.storefront_configuration import (
     StorefrontConfigurationConflictError,
     default_document,
@@ -61,6 +67,23 @@ def test_migration_0017_is_the_only_new_revision_and_follows_0016() -> None:
     )
     assert migration["revision"] == "0017"
     assert migration["down_revision"] == "0016"
+
+
+def test_administrator_cursors_are_deterministic_and_scope_bound() -> None:
+    identifier = uuid4()
+    cursor = encode_admin_cursor(
+        scope="store:one:category", search="chairs", order="Chair", identifier=identifier
+    )
+    assert cursor == encode_admin_cursor(
+        scope="store:one:category", search="chairs", order="Chair", identifier=identifier
+    )
+    assert decode_admin_cursor(cursor, scope="store:one:category", search="chairs") == (
+        "Chair",
+        identifier,
+    )
+    for scope, search in (("store:two:category", "chairs"), ("store:one:category", "tables")):
+        with pytest.raises(InvalidAdminCursorError):
+            decode_admin_cursor(cursor, scope=scope, search=search)
 
 
 def test_theme_tokens_are_strict_and_require_accessible_contrast() -> None:
@@ -128,6 +151,9 @@ def test_navigation_is_bounded_deterministic_and_rejects_unknown_fields() -> Non
         }
     )
     assert [item.key for item in safe.header] == ["shop"]
+    assert safe.header[0].enabled is True
+    safe.header[0].enabled = False
+    assert safe.model_dump(mode="json")["header"][0]["enabled"] is False  # type: ignore[index]
     nested = safe.model_dump()
     nested["header"][0]["children"][0]["children"] = [  # type: ignore[index]
         {
@@ -298,6 +324,8 @@ def test_admin_routes_require_authentication_and_public_routes_have_no_mutations
     client = TestClient(create_application())
     prefix = f"/api/v1/admin/stores/{uuid4()}/storefront"
     assert client.get(f"{prefix}/branding/draft").status_code == 401
+    assert client.get(f"{prefix}/editor-context").status_code == 401
+    assert client.get("/api/v1/admin/stores").status_code == 401
     assert client.put(f"{prefix}/theme/draft", json={}).status_code == 401
     paths = client.get("/openapi.json").json()["paths"]
     public = {
@@ -305,6 +333,27 @@ def test_admin_routes_require_authentication_and_public_routes_have_no_mutations
     }
     assert public
     assert all(set(methods) <= {"get", "head", "parameters"} for methods in public.values())
+    resource_parameters = paths["/api/v1/admin/stores/{store_id}/storefront/resources"]["get"][
+        "parameters"
+    ]
+    limit = next(parameter for parameter in resource_parameters if parameter["name"] == "limit")
+    assert limit["schema"]["maximum"] == 50
+
+
+def test_editor_context_contract_is_strict_and_contains_only_safe_selectors() -> None:
+    context = StorefrontEditorContextResponse.model_validate(
+        {
+            "store_name": "Example Store",
+            "authorization_scope": "store",
+            "role": "viewer",
+            "can_manage": False,
+        }
+    )
+    assert context.can_manage is False
+    with pytest.raises(ValidationError):
+        StorefrontEditorContextResponse.model_validate(
+            {**context.model_dump(), "database_role": "commerce_runtime"}
+        )
 
 
 async def test_stale_storefront_version_maps_to_structured_conflict() -> None:

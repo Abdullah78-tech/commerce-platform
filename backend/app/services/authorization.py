@@ -3,9 +3,11 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.authorization import AuthorizationRepository
+from app.schemas.admin_stores import AuthorizedStorePage, AuthorizedStoreSummary
 from app.security.context import PlatformAccessContext, StoreAccessContext
 from app.security.permissions import Permission, permissions_for_role
 from app.security.principal import VerifiedPrincipal
+from app.services.admin_pagination import decode_admin_cursor, encode_admin_cursor
 from app.services.audit import AuditService
 
 
@@ -66,3 +68,51 @@ class AuthorizationService:
         if not await self._repository.is_active_platform_super_admin(user_id=principal.user_id):
             raise AccessDeniedError
         return PlatformAccessContext(principal_user_id=principal.user_id)
+
+    async def authorized_stores(
+        self,
+        *,
+        principal: VerifiedPrincipal,
+        limit: int,
+        search: str | None,
+        cursor: str | None,
+    ) -> AuthorizedStorePage:
+        normalized_search = "" if search is None else search.strip()
+        if search is not None and normalized_search != search:
+            raise ValueError("invalid search")
+        if any(ord(character) < 32 or ord(character) == 127 for character in normalized_search):
+            raise ValueError("invalid search")
+        platform = await self._repository.is_active_platform_super_admin(user_id=principal.user_id)
+        scope = f"authorized-stores:{principal.user_id}:{'platform' if platform else 'store'}"
+        after = decode_admin_cursor(cursor, scope=scope, search=normalized_search.casefold())
+        records = await self._repository.list_authorized_stores(
+            user_id=principal.user_id,
+            platform=platform,
+            limit=limit,
+            search=normalized_search,
+            after=after,
+        )
+        if not await self._repository.is_active_user(user_id=principal.user_id):
+            raise AccessDeniedError
+        next_cursor = None
+        if records.has_more and records.items:
+            last = records.items[-1].store
+            next_cursor = encode_admin_cursor(
+                scope=scope,
+                search=normalized_search.casefold(),
+                order=last.name,
+                identifier=last.id,
+            )
+        return AuthorizedStorePage(
+            items=[
+                AuthorizedStoreSummary(
+                    id=item.store.id,
+                    name=item.store.name,
+                    slug=item.store.slug,
+                    authorization_scope=records.authorization_scope,
+                    role=item.role,
+                )
+                for item in records.items
+            ],
+            next_cursor=next_cursor,
+        )

@@ -4,7 +4,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -409,6 +409,129 @@ async def _seed_reference_matrix(
             "products": products,
         },
     )
+
+
+async def test_editor_context_is_store_scoped_bounded_and_publicly_eligible(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    context, foreign_context, resources = await _seed_reference_matrix(session_factory)
+    async with session_factory() as session:
+        response = await StorefrontConfigurationService(session).editor_context(context)
+        assert response.store_name == "Phase 4B Store"
+        assert response.authorization_scope == "platform"
+        assert response.role is None
+        assert response.can_manage is True
+        service = StorefrontConfigurationService(session)
+        selected_ids = {
+            "media": resources["media"]["ready"].id,
+            "product": resources["products"]["valid"].id,
+            "category": resources["categories"]["valid"].id,
+            "collection": resources["collections"]["valid"].id,
+        }
+        pages = {
+            kind: await service.editor_resources(
+                context,
+                resource_type=kind,
+                limit=50,
+                search=None,
+                cursor=None,
+                selected=[selected_ids[kind]],
+            )
+            for kind in ("media", "product", "category", "collection")
+        }
+        assert [item.id for item in pages["media"].items] == [resources["media"]["ready"].id]
+        assert [item.id for item in pages["product"].items] == [resources["products"]["valid"].id]
+        assert [item.id for item in pages["category"].items] == [
+            resources["categories"]["valid"].id
+        ]
+        assert [item.id for item in pages["collection"].items] == [
+            resources["collections"]["valid"].id
+        ]
+        assert [item.id for item in pages["media"].selected] == [resources["media"]["ready"].id]
+
+        foreign = await service.editor_resources(
+            foreign_context,
+            resource_type="media",
+            limit=50,
+            search=None,
+            cursor=None,
+            selected=[resources["media"]["ready"].id],
+        )
+        assert resources["media"]["ready"].id not in {item.id for item in foreign.items}
+        assert foreign.selected == []
+
+
+async def test_editor_resource_search_pages_past_one_hundred_and_binds_cursors_to_store(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    context, foreign_context, _ = await _seed_reference_matrix(session_factory)
+    async with session_factory.begin() as session:
+        session.add_all(
+            Category(
+                store_id=context.store_id,
+                name=f"Paged Category {index:03d}",
+                slug=f"paged-category-{index:03d}",
+                status="active",
+            )
+            for index in range(105)
+        )
+    identifiers: list[UUID] = []
+    cursor = None
+    async with session_factory() as session:
+        service = StorefrontConfigurationService(session)
+        while True:
+            page = await service.editor_resources(
+                context,
+                resource_type="category",
+                limit=17,
+                search="Paged Category",
+                cursor=cursor,
+                selected=[],
+            )
+            identifiers.extend(item.id for item in page.items)
+            cursor = page.next_cursor
+            if cursor is None:
+                break
+        assert len(identifiers) == 105
+        assert len(set(identifiers)) == 105
+        first = await service.editor_resources(
+            context,
+            resource_type="category",
+            limit=10,
+            search="Paged Category",
+            cursor=None,
+            selected=[],
+        )
+        assert first.next_cursor is not None
+        repeated = await service.editor_resources(
+            context,
+            resource_type="category",
+            limit=10,
+            search="Paged Category",
+            cursor=None,
+            selected=[identifiers[-1]],
+        )
+        assert repeated.next_cursor == first.next_cursor
+        assert [item.id for item in repeated.selected] == [identifiers[-1]]
+        assert identifiers[-1] not in {item.id for item in repeated.items}
+        with pytest.raises(StorefrontConfigurationValidationError, match="cursor"):
+            await service.editor_resources(
+                context,
+                resource_type="category",
+                limit=10,
+                search="Paged Category",
+                cursor="not-a-valid-cursor",
+                selected=[],
+            )
+        with pytest.raises(StorefrontConfigurationValidationError, match="cursor"):
+            await service.editor_resources(
+                foreign_context,
+                resource_type="category",
+                limit=10,
+                search="Paged Category",
+                cursor=first.next_cursor,
+                selected=[],
+            )
 
 
 def _homepage_for_reference(target_type: str, identifier: object) -> HomepageConfiguration:

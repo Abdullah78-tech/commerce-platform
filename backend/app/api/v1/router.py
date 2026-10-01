@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.v1.routes.admin_stores import router as admin_stores_router
 from app.api.v1.routes.attributes import router as attributes_router
 from app.api.v1.routes.authentication import router as authentication_router
 from app.api.v1.routes.catalog import router as catalog_router
@@ -16,6 +17,7 @@ from app.api.v1.routes.variants import router as variants_router
 api_router = APIRouter()
 api_router.include_router(health_router)
 api_router.include_router(authentication_router)
+api_router.include_router(admin_stores_router)
 api_router.include_router(attributes_router)
 api_router.include_router(inventory_router)
 api_router.include_router(media_router)

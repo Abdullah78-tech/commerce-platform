@@ -57,7 +57,9 @@ frontend contract validation, accessibility testing, and documentation.
 ## Navigation URL policy
 
 Header and footer navigation preserve list order, allow at most two levels, and have bounded
-item counts and unique stable keys. Internal destinations are limited to home, product list,
+item counts and unique stable keys. Draft items have an explicit enabled state; disabled
+parents and children remain in immutable history but are omitted from preview and public
+projection. Internal destinations are limited to home, product list,
 product, category, collection, and search routes. Policy links are intentionally unavailable
 until a complete store-scoped policy-content model and public route exist. Resource destinations use
 store-scoped identifiers in drafts and safe slugs in the public projection.
@@ -67,6 +69,14 @@ non-standard ports, whitespace, backslashes, ASCII control characters, or encode
 characters. Protocol-relative, HTTP, `javascript:`, `data:`, `file:`, malformed IPv6,
 invalid-port, and credential-bearing values are rejected. The frontend repeats the same
 fail-closed checks before rendering the public projection.
+
+The authenticated Phase 4C editor obtains media and resource selectors from a separate
+store-scoped, searchable, cursor-paginated API. The small `editor-context` projection carries
+only store name and authorization capability. Ready media, active taxonomy, and publicly ready
+products are re-evaluated authoritatively in PostgreSQL, including selections outside the
+current page. The projections contain no storage,
+audit, membership, user, database-role, or revision-history details. See
+[Storefront administration](../development/storefront-administration.md).
 
 ## Homepage section policy
 
