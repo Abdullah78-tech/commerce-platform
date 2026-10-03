@@ -46,12 +46,21 @@ class Settings(BaseSettings):
     admin_login_window_minutes: int = Field(default=15, ge=1, le=60)
     admin_login_max_failures: int = Field(default=5, ge=3, le=20)
     admin_login_block_minutes: int = Field(default=15, ge=1, le=1440)
+    cart_body_max_bytes: int = Field(default=16_384, ge=1024, le=131_072)
+    cart_max_active_lines: int = Field(default=50, ge=1, le=100)
+    cart_token_ttl_days: int = Field(default=30, ge=1, le=90)
+    cart_reservation_ttl_minutes: int = Field(default=15, ge=5, le=60)
+    cart_reservation_max_lifetime_minutes: int = Field(default=120, ge=15, le=1440)
+    cart_secure_cookies: bool | None = None
     database_url: str | None = Field(default=None, validation_alias="DATABASE_URL", repr=False)
     auth_database_url: str | None = Field(
         default=None, validation_alias="AUTH_DATABASE_URL", repr=False
     )
     storefront_database_url: str | None = Field(
         default=None, validation_alias="STOREFRONT_DATABASE_URL", repr=False
+    )
+    cart_database_url: str | None = Field(
+        default=None, validation_alias="CART_DATABASE_URL", repr=False
     )
     migration_database_url: str | None = Field(
         default=None, validation_alias="MIGRATION_DATABASE_URL", repr=False
@@ -67,12 +76,17 @@ class Settings(BaseSettings):
                 self.storefront_database_url,
                 "commerce_storefront_app",
             ),
+            ("CART_DATABASE_URL", self.cart_database_url, "commerce_cart_app"),
             ("MIGRATION_DATABASE_URL", self.migration_database_url, "commerce_migration"),
         ):
             if value is not None:
                 validate_database_url(name, value, role, self.environment == "production")
         if self.auth_body_max_bytes > self.request_body_max_bytes:
             raise ValueError("Authentication body maximum exceeds application maximum")
+        if self.cart_reservation_ttl_minutes > self.cart_reservation_max_lifetime_minutes:
+            raise ValueError("Cart reservation lifetime must not be shorter than its refresh TTL")
+        if self.cart_reservation_max_lifetime_minutes > self.cart_token_ttl_days * 1440:
+            raise ValueError("Cart reservations must not outlive the cart token")
         if self.environment == "production":
             if self.debug:
                 raise ValueError("Production debug mode is forbidden")
@@ -82,8 +96,25 @@ class Settings(BaseSettings):
                 raise ValueError("AUTH_DATABASE_URL is required in production")
             if not self.storefront_database_url:
                 raise ValueError("STOREFRONT_DATABASE_URL is required in production")
+            if not self.cart_database_url:
+                raise ValueError("CART_DATABASE_URL is required in production")
+            cart_password = make_url(self.cart_database_url).password
+            other_passwords = {
+                make_url(value).password
+                for value in (
+                    self.database_url,
+                    self.auth_database_url,
+                    self.storefront_database_url,
+                    self.migration_database_url,
+                )
+                if value is not None
+            }
+            if cart_password in other_passwords:
+                raise ValueError("CART_DATABASE_URL credentials must be distinct")
             if self.admin_secure_cookies is False:
                 raise ValueError("Production administrator cookies must be secure")
+            if self.cart_secure_cookies is False:
+                raise ValueError("Production cart cookies must be secure")
             if not self.trusted_hosts or any(
                 "*" in host or host in {"localhost", "127.0.0.1", "testserver"}
                 for host in self.trusted_hosts
@@ -157,6 +188,11 @@ class Settings(BaseSettings):
             raise ValueError("STOREFRONT_DATABASE_URL is required for public storefront access")
         return self.storefront_database_url
 
+    def require_cart_database_url(self) -> str:
+        if not self.cart_database_url:
+            raise ValueError("CART_DATABASE_URL is required for cart access")
+        return self.cart_database_url
+
     def require_login_limit_hmac_key(self) -> str:
         if self.login_limit_hmac_key is None:
             raise ValueError("LOGIN_LIMIT_HMAC_KEY is required for authentication")
@@ -167,6 +203,14 @@ class Settings(BaseSettings):
         return (
             self.admin_secure_cookies
             if self.admin_secure_cookies is not None
+            else self.environment == "production"
+        )
+
+    @property
+    def secure_cart_cookies(self) -> bool:
+        return (
+            self.cart_secure_cookies
+            if self.cart_secure_cookies is not None
             else self.environment == "production"
         )
 

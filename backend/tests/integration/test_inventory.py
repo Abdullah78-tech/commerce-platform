@@ -123,7 +123,9 @@ async def _legacy_state() -> list[tuple[str, str, str | None]]:
                       'promotions', 'promotion_scope_assignments',
                       'storefront_configuration_revisions',
                       'storefront_configurations',
-                      'storefront_revision_references'
+                      'storefront_revision_references',
+                      'carts', 'cart_items', 'cart_events',
+                      'cart_idempotency_records'
                   )
                 ORDER BY c.relname
             """)
@@ -726,7 +728,7 @@ async def test_store_scope_wrong_product_constraints_and_immutable_ledger(
             "product": product.id,
             "variant": variant.id,
         },
-        "ck_inventory_levels_reservations_deferred",
+        "ck_inventory_levels_reserved_bounded",
     )
     await rejected(
         "INSERT INTO inventory_levels "

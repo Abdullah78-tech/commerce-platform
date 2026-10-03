@@ -19,9 +19,11 @@ from app.services.authentication import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME
 RUNTIME_URL = "postgresql+asyncpg://commerce_runtime:UnitPass9Q7z@localhost/commerce"
 AUTH_URL = "postgresql+asyncpg://commerce_auth:UnitPass9Q7z@localhost/commerce"
 STOREFRONT_URL = "postgresql+asyncpg://commerce_storefront_app:UnitPass9Q7z@localhost/commerce"
+CART_URL = "postgresql+asyncpg://commerce_cart_app:CartPass8M4x@localhost/commerce"
 PRODUCTION = {
     "auth_database_url": AUTH_URL,
     "storefront_database_url": STOREFRONT_URL,
+    "cart_database_url": CART_URL,
     "trusted_hosts": ["api.example.com"],
     "cors_origins": ["https://admin.example.com"],
     "login_limit_hmac_key": "A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e",

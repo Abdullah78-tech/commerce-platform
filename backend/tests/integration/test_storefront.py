@@ -1271,7 +1271,7 @@ async def test_search_migration_metadata_grants_and_ownership(
     try:
         async with engine.connect() as connection:
             assert await connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-                "0017"
+                "0018"
             )
             generated = (
                 await connection.execute(

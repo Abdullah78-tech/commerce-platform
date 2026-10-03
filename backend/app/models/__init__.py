@@ -12,6 +12,7 @@ from app.models.attributes import (
     ProductDescription,
 )
 from app.models.audit_log import AuditLog
+from app.models.cart import Cart, CartEvent, CartIdempotencyRecord, CartItem, InventoryReservation
 from app.models.category import Category
 from app.models.collection import Collection
 from app.models.currency import Currency
@@ -52,6 +53,10 @@ __all__ = [
     "AdminLoginRateLimit",
     "AdminSession",
     "AuditLog",
+    "Cart",
+    "CartEvent",
+    "CartIdempotencyRecord",
+    "CartItem",
     "AttributeChoice",
     "AttributeDefinition",
     "CategoryAttributeAssignment",
@@ -64,6 +69,7 @@ __all__ = [
     "InventoryLocation",
     "InventoryMovement",
     "InventoryOperation",
+    "InventoryReservation",
     "MediaAsset",
     "ProductMediaAssignment",
     "VariantMediaAssignment",

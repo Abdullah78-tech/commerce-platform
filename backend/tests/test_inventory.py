@@ -36,7 +36,7 @@ from app.services.inventory import (
 )
 
 
-def test_migration_0013_matches_inventory_metadata() -> None:
+def test_migration_0013_matches_its_historical_inventory_shape() -> None:
     migration = runpy.run_path(
         str(
             Path(__file__).resolve().parents[1]
@@ -50,7 +50,18 @@ def test_migration_0013_matches_inventory_metadata() -> None:
     for model in (InventoryLocation, InventoryLevel, InventoryMovement, InventoryOperation):
         table = model.__table__
         assert isinstance(table, Table)
-        statements.append(str(CreateTable(table).compile(dialect=dialect)).strip() + ";")
+        table_statement = str(CreateTable(table).compile(dialect=dialect)).strip() + ";"
+        if model is InventoryLevel:
+            table_statement = table_statement.replace(
+                "CONSTRAINT ck_inventory_levels_reserved_nonnegative "
+                "CHECK (reserved_quantity >= 0)",
+                "CONSTRAINT ck_inventory_levels_reservations_deferred "
+                "CHECK (reserved_quantity = 0)",
+            ).replace(
+                "CHECK (reserved_quantity <= greatest(on_hand_quantity, 0) OR allow_backorder)",
+                "CHECK (reserved_quantity <= greatest(on_hand_quantity, 0))",
+            )
+        statements.append(table_statement)
         statements.extend(
             str(CreateIndex(index).compile(dialect=dialect)).strip() + ";"
             for index in sorted(table.indexes, key=lambda item: str(item.name))

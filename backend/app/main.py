@@ -43,6 +43,7 @@ def create_application() -> FastAPI:
         maximum=settings.request_body_max_bytes,
         auth_maximum=settings.auth_body_max_bytes,
         media_maximum=settings.media_upload_max_bytes,
+        cart_maximum=settings.cart_body_max_bytes,
         api_prefix=settings.api_v1_prefix,
     )
     application.add_middleware(

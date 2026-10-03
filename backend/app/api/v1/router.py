@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.routes.admin_stores import router as admin_stores_router
 from app.api.v1.routes.attributes import router as attributes_router
 from app.api.v1.routes.authentication import router as authentication_router
+from app.api.v1.routes.cart import router as cart_router
 from app.api.v1.routes.catalog import router as catalog_router
 from app.api.v1.routes.currency_settings import router as currency_settings_router
 from app.api.v1.routes.health import router as health_router
@@ -23,6 +24,7 @@ api_router.include_router(inventory_router)
 api_router.include_router(media_router)
 api_router.include_router(currency_settings_router)
 api_router.include_router(catalog_router)
+api_router.include_router(cart_router)
 api_router.include_router(variants_router)
 api_router.include_router(pricing_router)
 api_router.include_router(promotions_router)

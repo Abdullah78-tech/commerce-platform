@@ -10,6 +10,8 @@ Development uses the pinned official `postgres:18.6-bookworm` image.
 | `commerce_auth` | Administrator authentication | LOGIN, CONNECT, public-schema USAGE, and the exact authentication grants established by migration 0008 and verified by migration 0009 |
 | `commerce_storefront` | Public storefront query boundary | NOLOGIN group, CONNECT, public-schema USAGE, the 25 table SELECT grants from migration 0016, and SELECT on the published-presentation view from migration 0017 |
 | `commerce_storefront_app` | Public storefront application connection | LOGIN with membership only in `commerce_storefront`; no direct object grants |
+| `commerce_cart` | Anonymous cart and reservation boundary | NOLOGIN group with migration-defined column/table grants, two filtered promotion views, and three reservation functions |
+| `commerce_cart_app` | Public cart application connection | LOGIN with membership only in `commerce_cart`; no direct object grants |
 
 Future reviewed migrations must grant the runtime role only the table and sequence
 permissions their features need. There are no business tables, blanket default
@@ -72,21 +74,37 @@ only through its single intended group membership. Downgrading 0016 revokes exac
 these SELECT grants and restores the 0015 table-privilege state; role provisioning and
 base CONNECT/USAGE remain operator-managed.
 
+Migration `0018` gives `commerce_cart` table SELECT/INSERT on carts, items,
+reservations, and idempotency results; INSERT-only access to cart events; and UPDATE
+only on the documented lifecycle columns. Business reads are column-level grants for
+the authoritative catalog, default price, currency, media, option, taxonomy, location,
+and inventory fields. Promotion definitions and historical scopes remain inaccessible;
+the role reads only `cart_active_promotions` and `cart_current_promotion_scopes`
+security-barrier views. It can execute only `cart_lock_variant`,
+`cart_lock_inventory_levels`, and `cart_adjust_inventory_level`. The functions are
+owned by `commerce_migration`, validate store identity internally, use a fixed
+`pg_catalog, public` search path, and are not executable by PUBLIC or another
+application role. See [Persistent carts and reservations](carts-and-reservations.md)
+for the exact lifecycle and operational boundary.
+
 ## Credentials and connection URLs
 
 The root `.env.example` describes Compose inputs. Copy it to an untracked `.env`
-and replace all five password placeholders with distinct local secrets:
+and replace all six password placeholders with distinct local secrets:
 
 - `POSTGRES_PASSWORD`: bootstrap password (the Compose bootstrap username is fixed).
 - `MIGRATION_DATABASE_PASSWORD`: migration-owner password.
 - `RUNTIME_DATABASE_PASSWORD`: runtime password.
 - `AUTH_DATABASE_PASSWORD`: authentication password.
 - `STOREFRONT_DATABASE_PASSWORD`: public storefront application password.
+- `CART_DATABASE_PASSWORD`: anonymous cart application password; it must be distinct
+  from every other database password.
 
 Copy `backend/.env.example` to untracked `backend/.env`. Set `DATABASE_URL` to the
 runtime credentials, `MIGRATION_DATABASE_URL` to the migration credentials,
 `AUTH_DATABASE_URL` to the auth credentials, and `STOREFRONT_DATABASE_URL` to
-`commerce_storefront_app`, using the same database and host/port.
+`commerce_storefront_app`. Set `CART_DATABASE_URL` to `commerce_cart_app`, using the
+same database and host/port but its distinct password.
 
 Migration `0017` does not grant either storefront role access to
 `storefront_configurations`, `storefront_configuration_revisions`, or
@@ -105,8 +123,10 @@ options are rejected to prevent connection identity overrides. No connection URL
 has an implicit default. Development health checks can run without a database;
 database access requires `DATABASE_URL`. Production startup also requires the
 authentication and storefront URLs and rejects recognizable placeholder passwords. A
-public request requires `STOREFRONT_DATABASE_URL` even outside production; its engine
-never falls back to runtime, authentication, or migration credentials. Alembic always
+public read requires `STOREFRONT_DATABASE_URL` even outside production; its engine
+never falls back to runtime, authentication, cart, or migration credentials. A cart
+request likewise requires `CART_DATABASE_URL` and never falls back to another engine.
+Alembic always
 requires `MIGRATION_DATABASE_URL` and never falls back to the runtime URL or `alembic.ini`.
 In production, a supplied migration URL is checked for placeholders too.
 Runtime deployments should omit migration credentials; the migration environment
@@ -118,12 +138,14 @@ Do not log settings dumps, URLs, environment files, or validation input objects.
 
 The official image runs `infrastructure/postgres/10-roles.sql`, then
 `infrastructure/postgres/20-auth-role.sql`, and finally
-`infrastructure/postgres/30-storefront-role.sql` only when initializing an empty data
+`infrastructure/postgres/30-storefront-role.sql`, and then
+`infrastructure/postgres/40-cart-role.sql` only when initializing an empty data
 directory. They read passwords with psql `\getenv` and use SQL-literal quoting,
 without shell interpolation or password command-line arguments. The first script
 creates the migration and runtime roles, transfers database/schema ownership, and
 removes PUBLIC database/schema privileges. The second creates `commerce_auth`; the third
 creates the storefront group and login and grants the login only its intended membership.
+The fourth creates the cart group and login with the same membership-only architecture.
 Those scripts grant only database CONNECT and schema USAGE to their respective
 application boundary; migrations 0008 and 0016 grant table access. Credentials are not
 echoed by any script.
@@ -145,6 +167,13 @@ same way with a distinct `STOREFRONT_DATABASE_PASSWORD`:
 
 ```powershell
 psql -h 127.0.0.1 -U commerce_bootstrap -d $env:POSTGRES_DB -f infrastructure/postgres/30-storefront-role.sql
+```
+
+Before upgrading an existing database to 0018, provision the cart roles with a
+distinct `CART_DATABASE_PASSWORD`:
+
+```powershell
+psql -h 127.0.0.1 -U commerce_bootstrap -d $env:POSTGRES_DB -f infrastructure/postgres/40-cart-role.sql
 ```
 
 These idempotent scripts safely quote and suppress password statements, check existing

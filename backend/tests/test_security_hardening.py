@@ -17,11 +17,13 @@ from app.services.login_limit import client_hash
 RUNTIME_URL = "postgresql+asyncpg://commerce_runtime:UnitPass9Q7z@localhost/commerce"
 AUTH_URL = "postgresql+asyncpg://commerce_auth:UnitPass9Q7z@localhost/commerce"
 STOREFRONT_URL = "postgresql+asyncpg://commerce_storefront_app:UnitPass9Q7z@localhost/commerce"
+CART_URL = "postgresql+asyncpg://commerce_cart_app:CartPass8M4x@localhost/commerce"
 PRODUCTION = {
     "environment": "production",
     "database_url": RUNTIME_URL,
     "auth_database_url": AUTH_URL,
     "storefront_database_url": STOREFRONT_URL,
+    "cart_database_url": CART_URL,
     "trusted_hosts": ["api.example.com"],
     "cors_origins": ["https://admin.example.com"],
     "login_limit_hmac_key": "A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e",
@@ -108,7 +110,17 @@ async def test_streaming_body_boundaries() -> None:
     async def auth_echo(request: Request) -> dict[str, int]:
         return {"size": len(await request.body())}
 
-    app.add_middleware(BodyLimitMiddleware, maximum=10, auth_maximum=5, api_prefix="/api/v1")
+    @app.post("/api/v1/storefront/cart/echo")
+    async def cart_echo(request: Request) -> dict[str, int]:
+        return {"size": len(await request.body())}
+
+    app.add_middleware(
+        BodyLimitMiddleware,
+        maximum=10,
+        auth_maximum=5,
+        cart_maximum=6,
+        api_prefix="/api/v1",
+    )
 
     async def chunks() -> AsyncIterator[bytes]:
         yield b"12345"
@@ -125,6 +137,12 @@ async def test_streaming_body_boundaries() -> None:
         ).status_code == 413
         assert (await client.post("/api/v1/admin/auth/echo", content=b"12345")).status_code == 200
         assert (await client.post("/api/v1/admin/auth/echo", content=b"123456")).status_code == 413
+        assert (
+            await client.post("/api/v1/storefront/cart/echo", content=b"123456")
+        ).status_code == 200
+        assert (
+            await client.post("/api/v1/storefront/cart/echo", content=b"1234567")
+        ).status_code == 413
 
 
 @pytest.mark.asyncio

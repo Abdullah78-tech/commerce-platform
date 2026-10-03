@@ -328,11 +328,13 @@ def test_admin_routes_require_authentication_and_public_routes_have_no_mutations
     assert client.get("/api/v1/admin/stores").status_code == 401
     assert client.put(f"{prefix}/theme/draft", json={}).status_code == 401
     paths = client.get("/openapi.json").json()["paths"]
-    public = {
-        path: methods for path, methods in paths.items() if path.startswith("/api/v1/storefront")
+    public_reads = {
+        path: methods
+        for path, methods in paths.items()
+        if path.startswith("/api/v1/storefront") and not path.startswith("/api/v1/storefront/cart")
     }
-    assert public
-    assert all(set(methods) <= {"get", "head", "parameters"} for methods in public.values())
+    assert public_reads
+    assert all(set(methods) <= {"get", "head", "parameters"} for methods in public_reads.values())
     resource_parameters = paths["/api/v1/admin/stores/{store_id}/storefront/resources"]["get"][
         "parameters"
     ]

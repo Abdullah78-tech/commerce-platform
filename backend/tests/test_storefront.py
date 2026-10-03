@@ -148,6 +148,9 @@ def test_production_rejects_local_storefront_mapping() -> None:
             storefront_database_url=(
                 "postgresql+asyncpg://commerce_storefront_app:StrongPass9Q7z@db.example.com/commerce"
             ),
+            cart_database_url=(
+                "postgresql+asyncpg://commerce_cart_app:CartPass8M4x@db.example.com/commerce"
+            ),
             trusted_hosts=["electronics.example.com"],
             cors_origins=["https://admin.example.com"],
             login_limit_hmac_key=SecretStr("A7f9K2m4Z8q1R5s3T6u0V4w8X2y9B7c3D5e"),

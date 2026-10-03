@@ -14,6 +14,7 @@ services:
       RUNTIME_DATABASE_PASSWORD: ${RUNTIME_DATABASE_PASSWORD:?Set RUNTIME_DATABASE_PASSWORD}
       AUTH_DATABASE_PASSWORD: ${AUTH_DATABASE_PASSWORD:?Set AUTH_DATABASE_PASSWORD}
       STOREFRONT_DATABASE_PASSWORD: ${STOREFRONT_DATABASE_PASSWORD:?Set STOREFRONT_DATABASE_PASSWORD}
+      CART_DATABASE_PASSWORD: ${CART_DATABASE_PASSWORD:?Set CART_DATABASE_PASSWORD}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -21,6 +22,7 @@ services:
       - ./infrastructure/postgres/10-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
       - ./infrastructure/postgres/20-auth-role.sql:/docker-entrypoint-initdb.d/20-auth-role.sql:ro
       - ./infrastructure/postgres/30-storefront-role.sql:/docker-entrypoint-initdb.d/30-storefront-role.sql:ro
+      - ./infrastructure/postgres/40-cart-role.sql:/docker-entrypoint-initdb.d/40-cart-role.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s

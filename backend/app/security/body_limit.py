@@ -15,11 +15,13 @@ class BodyLimitMiddleware:
         auth_maximum: int,
         api_prefix: str,
         media_maximum: int = 5_242_880,
+        cart_maximum: int = 16_384,
     ) -> None:
         self.app = app
         self.maximum = maximum
         self.auth_maximum = auth_maximum
         self.media_maximum = media_maximum
+        self.cart_maximum = cart_maximum
         self.api_prefix = api_prefix.rstrip("/")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -30,6 +32,8 @@ class BodyLimitMiddleware:
         maximum = self.maximum
         if path.startswith(f"{self.api_prefix}/admin/auth/"):
             maximum = self.auth_maximum
+        elif path.startswith(f"{self.api_prefix}/storefront/cart"):
+            maximum = self.cart_maximum
         elif (
             scope.get("method") == "POST"
             and path.startswith(f"{self.api_prefix}/admin/stores/")

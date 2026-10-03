@@ -79,12 +79,13 @@ class InventoryLevel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="fk_inventory_levels_store_product_variant",
             ondelete="RESTRICT",
         ),
-        CheckConstraint("reserved_quantity = 0", name="reservations_deferred"),
+        CheckConstraint("reserved_quantity >= 0", name="reserved_nonnegative"),
         CheckConstraint(
             "on_hand_quantity >= 0 OR allow_backorder", name="negative_requires_backorder"
         ),
         CheckConstraint(
-            "reserved_quantity <= greatest(on_hand_quantity, 0)", name="reserved_bounded"
+            "reserved_quantity <= greatest(on_hand_quantity, 0) OR allow_backorder",
+            name="reserved_bounded",
         ),
         CheckConstraint("safety_stock_quantity >= 0", name="safety_nonnegative"),
         CheckConstraint("low_stock_threshold >= 0", name="threshold_nonnegative"),
